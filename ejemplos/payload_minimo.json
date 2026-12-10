@@ -1,0 +1,22 @@
+{
+  "device_id": "estratos_01",
+  "api_key": "REEMPLAZAR_POR_CLAVE_REAL",
+  "sensor_readings": [
+    {
+      "estrato_alto": {
+        "temperature": 23.4,
+        "humidity": 67.2
+      },
+      "estrato_medio": {
+        "temperature": 22.1,
+        "humidity": 71.0
+      },
+      "estrato_bajo": {
+        "temperature": 21.8,
+        "humidity": 73.5
+      },
+      "luminosity": 1240,
+      "timestamp": 172800
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "device_id": "estratos_01",
+  "api_key": "REEMPLAZAR_POR_CLAVE_REAL",
+  "sensor_readings": [
+    {
+      "estrato_alto": {
+        "temperature": 23.4,
+        "humidity": 67.2
+      },
+      "estrato_medio": {
+        "temperature": 22.1,
+        "humidity": 71.0
+      },
+      "estrato_bajo": {
+        "temperature": 21.8,
+        "humidity": 73.5
+      },
+
+      "luminosity": 1240,
+      "infrared": 48,
+      "full_spectrum": 327,
+
+      "light_sensor": {
+        "saturated": false,
+        "gain": 16,
+        "integration": 1010,
+        "scale": 1.0
+      },
+
+      "timestamp": 172800,
+      "uptime_s": 172800,
+
+      "diagnostics": {
+        "firmware": "3.0.0",
+        "reset_reason": "POWERON",
+        "boot_count": 42,
+        "power_on": 12,
+        "brownout": 1,
+        "crash_panic": 0,
+        "wdt_reset": 1,
+        "sw_reset": 3,
+        "upload_ok": 40,
+        "upload_fail": 2,
+        "read_ok": 42,
+        "read_fail": 0,
+        "free_heap": 187232,
+        "min_free_heap": 171000,
+        "rssi": -61
+      }
+    }
+  ]
+}

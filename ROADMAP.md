@@ -1,0 +1,125 @@
+# Roadmap
+
+Estado del proyecto y decisiones pendientes.
+
+> **Última actualización:** 2026-06-10
+
+---
+
+## 1. Estado por componente
+
+| Componente | Estado | Detalle |
+|---|---|---|
+| **Hardware** | ✅ Verificado | Cableado identificado y confirmado en la sonda real |
+| **Firmware** | ✅ v3.0.0 | Compilado, flasheado y probado en hardware |
+| **Contrato de API** | ✅ Definido | [`docs/API.md`](docs/API.md) |
+| **Esquema de BD** | 🟡 Propuesto | Falta implementar y validar volumen real |
+| **API** | 🟡 Parcial | Recibe formato v2. Faltan campos nuevos |
+| **Frontend** | ⬜ No iniciado | Requerimientos en [`docs/FRONTEND.md`](docs/FRONTEND.md) |
+
+---
+
+## 2. Firmware — completado
+
+- [x] Medición de temperatura y humedad en 3 estratos
+- [x] Luminosidad (lux), canal infrarrojo y canal compuesto
+- [x] Fórmula oficial TAOS/AMS para lux
+- [x] Auto-rango ante saturación del sensor de luz
+- [x] Calibración de luz configurable (ganancia, integración, factor)
+- [x] Portal cautivo de configuración (red, device_id, API, frecuencia, calibración)
+- [x] Configuración persistente en NVS (sobrevive cortes de luz)
+- [x] Conteo diferenciado de cortes de luz vs. cuelgues
+- [x] Doble watchdog contra cuelgues (Task WDT + supervisor por esp_timer)
+- [x] Diagnóstico completo por serie, pantalla y `/status`
+- [x] Validación física de lecturas y CRC-8 en los SHT31
+- [x] Backup de flash y procedimiento de restauración
+
+---
+
+## 3. API — pendiente
+
+### Alta prioridad
+
+- [ ] Soportar los campos nuevos: `infrared`, `full_spectrum`, `light_sensor`, `diagnostics`, `uptime_s`
+- [ ] **Asignar `fecha_utc` en el servidor** (la sonda no tiene reloj)
+- [ ] Validar `api_key` antes de procesar
+- [ ] Validar rangos de los campos numéricos
+- [ ] Poblar `dispositivos.ultimo_contacto_utc` y `ultima_lectura_utc`
+- [ ] Tolerar campos desconocidos sin fallar (para poder actualizar el firmware)
+
+### Media prioridad
+
+- [ ] Poblar `eventos_sistema` con los deltas de contadores
+- [ ] Deduplicar reintentos (ver [`API.md`](docs/API.md#reintentos))
+- [ ] Límite de peticiones por IP y por dispositivo
+- [ ] Endpoint de consulta (para el frontend) con paginación y filtro por rango
+
+### Baja prioridad
+
+- [ ] Mover `api_key` a header `X-API-Key` (manteniendo compatibilidad)
+- [ ] Endpoint de administración de dispositivos
+- [ ] Webhook o alertas por sonda en silencio
+
+---
+
+## 4. Base de datos — pendiente
+
+- [ ] Implementar el esquema de [`BASE_DE_DATOS.md`](docs/BASE_DE_DATOS.md)
+- [ ] Definir política de retención (crudo vs. agregado)
+- [ ] Crear las agregaciones por hora/día
+- [ ] Backup automatizado y probado de restauración
+- [ ] Decidir si se particiona `lecturas` por mes
+
+---
+
+## 5. Frontend — pendiente
+
+- [ ] Resumen multi-sonda con estados
+- [ ] Serie temporal de temperatura y humedad por estrato
+- [ ] Perfil vertical (gradiente alto → bajo)
+- [ ] Gráfico de luminosidad (escala logarítmica)
+- [ ] Panel de cortes de luz y cuelgues
+- [ ] Exportación CSV
+- [ ] Zona horaria local sobre datos UTC
+
+---
+
+## 6. Decisiones pendientes (necesitan definirse)
+
+| # | Decisión | Por qué importa | Opciones |
+|---|---|---|---|
+| 1 | **¿Alta automática de dispositivos o registro previo?** | Define si un `device_id` desconocido se crea solo o se rechaza con `404` | Automático (más simple) · Manual (más control) |
+| 2 | **¿Unificar `device_id`?** | En versiones anteriores circulaban `estratos_02` y `estratos_03` | Elegir una convención antes de desplegar más sondas |
+| 3 | **¿Retención de datos crudos?** | Define el tamaño de la base | 12 meses · 24 meses · indefinido |
+| 4 | **¿Mover la clave a header?** | Seguridad vs. compatibilidad | Hacerlo ahora con compatibilidad · Dejar para después |
+| 5 | **¿Quién es dueño del dominio del endpoint?** | La URL por defecto está en el firmware público | Confirmar que el dominio se mantiene |
+| 6 | **¿Nivel de validación del certificado TLS?** | Ver [`SEGURIDAD.md`](docs/SEGURIDAD.md#3-transporte) | `setInsecure` (hoy) · CA embebida (más seguro, menos tolerante) |
+
+---
+
+## 7. Firmware — mejoras futuras posibles
+
+Nada de esto bloquea al backend. Queda registrado para decidir después.
+
+| Idea | Valor | Costo |
+|---|---|---|
+| **Campo de idempotencia** en el payload | Elimina de raíz el problema de duplicados | Bajo (agregar un ID y reenviarlo) |
+| **Clave de API en header** | Mejor práctica de seguridad | Bajo, requiere cambio coordinado con la API |
+| **RTC (DS3231)** + cola offline | Permitiría acumular lecturas sin conexión y con hora real | Medio: agregar hardware y firmware |
+| **OTA** | Actualizar el firmware sin acceder físicamente a la sonda | Medio. **El esquema de particiones ya lo soporta** (`Minimal SPIFFS` deja las dos particiones OTA) |
+| **Deep sleep** | Bajo consumo si algún día se va a batería/panel solar | Bajo, el código ya tiene el punto preparado |
+| **NTP** como reloj alternativo | Hora sin RTC, pero se pierde al cortar la luz | Bajo |
+
+> **Sobre la cola offline:** se descartó en v3 a propósito. Sin RTC, una lectura
+> acumulada recibiría una hora incorrecta al enviarse, y un dato con hora falsa
+> es peor que un dato faltante. **Si se agrega un DS3231, se puede reincorporar**
+> sin tocar el resto del diseño.
+
+---
+
+## 8. Historial
+
+| Versión | Fecha | Cambio |
+|---|---|---|
+| **3.0.0** | 2026-06 | Firmware reconstruido desde cero. Arquitectura modular, portal cautivo, diagnóstico, doble watchdog, 9 medidas, contadores de energía |
+| 2.0 | — | Versión anterior (en `FITBA_1`), con WiFiManager y NVS. Es la que venía flasheada |

@@ -1,0 +1,63 @@
+# ============================================================
+#  .gitignore — FITBA_2025_UNAB
+#
+#  Repositorio PUBLICO. Ningun secreto real puede entrar.
+# ============================================================
+
+# --- Entorno y secretos ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.*
+*secret*
+*credencial*
+*credential*
+
+# --- Backups de hardware ---
+# Un dump de flash contiene las credenciales WiFi guardadas en NVS.
+backups/
+*.bin
+!ejemplos/**/*.bin
+
+# --- Artefactos de compilacion ---
+build/
+*.elf
+*.map
+*.hex
+*.bin
+*.o
+*.a
+.pio/
+.vscode/
+.idea/
+
+# --- Logs ---
+*.log
+log_*.txt
+
+# --- Sistema ---
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# --- PHP / Composer ---
+vendor/
+composer.lock
+
+# --- Node ---
+node_modules/
+npm-debug.log*
+
+# --- Temporales de editor ---
+*.swp
+*~

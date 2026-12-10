@@ -1,0 +1,520 @@
+// ============================================================
+//  sonda_estratos_v3.ino — Sonda de tres estratos  v3.0.0
+//
+//  Firmware reconstruido desde cero, pensado para una instalación
+//  remota que nadie visita en días: no puede quedar colgada, y
+//  debe poder diagnosticarse y reconfigurarse sin cable.
+//
+//  Qué mide (9 datos por lectura):
+//    · temperatura y humedad del aire en ALTO, MEDIO y BAJO
+//    · luminosidad (lux)
+//    · canal infrarrojo crudo del TSL2561
+//    · canal compuesto crudo del TSL2561 (visible + infrarrojo)
+//
+//  Qué reporta además:
+//    · motivos de reinicio (distingue CORTE DE LUZ de CUELGUE)
+//    · contadores persistentes de cada tipo de evento
+//    · memoria, uptime, señal WiFi y resultados de lectura/envío
+//
+//  Configuración en caliente por portal cautivo (botón BOOT 3 s),
+//  guardada en NVS. Nada de reflashear para cambiar la red,
+//  el ID, la API, la frecuencia o la calibración de luz.
+//
+//  Comandos por puerto serie (115200 baud):
+//    t  autotest de sensores     i  informe de diagnóstico
+//    p  abrir portal            r  reiniciar
+//    f  restaurar de fábrica
+// ============================================================
+
+#include <Arduino.h>
+#include <esp_system.h>
+
+#include "config.h"
+#include "settings.h"
+#include "diagnostics.h"
+#include "watchdog.h"
+#include "sensors.h"
+#include "display_ui.h"
+#include "net_wifi.h"
+#include "config_portal.h"
+#include "uploader.h"
+
+
+// ------------------------------------------------------------
+//  Prototipos
+//
+//  Se declaran a mano a propósito: el generador automático de
+//  prototipos del IDE de Arduino falla con tipos propios del
+//  proyecto (SensorReading, Diag, etc.).
+// ------------------------------------------------------------
+void openPortal();
+void handlePortalResult();
+void handleButton(unsigned long now);
+void handleSerial();
+void runCycle();
+void refreshScreen();
+void handleError(const char* msg);
+void printHelp();
+void printReading(const SensorReading &r);
+void printDiagReport();
+
+
+// ------------------------------------------------------------
+//  Objetos globales
+// ------------------------------------------------------------
+SettingsStore store;
+Settings      settings;
+Counters      counters;
+
+SensorManager sensors;
+DisplayUI     display;
+NetWifi       net;
+ConfigPortal  portal;
+Uploader      uploader;
+Diagnostics   diag;
+
+
+// ------------------------------------------------------------
+//  Estado del sistema
+// ------------------------------------------------------------
+enum SysState {
+    STATE_STARTING,     // arranque y primera conexión
+    STATE_RUNNING,      // ciclo normal de lectura/envío
+    STATE_PORTAL        // portal de configuración abierto
+};
+
+SysState state = STATE_STARTING;
+
+unsigned long lastScreenMs = 0;
+unsigned long nextUploadAt = 0;    // millis() del próximo ciclo
+bool          hasReading   = false;
+SensorReading lastReading;
+Diag          lastDiag;
+String        lastUploadText = "-";
+
+// Errores consecutivos (lectura + envío) para reinicio controlado
+uint8_t consecutiveErrors = 0;
+
+
+// ------------------------------------------------------------
+//  Botón BOOT (GPIO0)
+//
+//  Se sondea en runtime, nunca en setup(). GPIO0 es strapping
+//  pin: si se mantiene presionado AL ENERGIZAR, el chip entra
+//  en modo descarga y este firmware ni siquiera arranca.
+//  Para abrir el portal hay que presionarlo con la sonda ya
+//  encendida.
+// ------------------------------------------------------------
+struct Button {
+    bool     pressed        = false;  // estado estable actual
+    bool     lastRaw        = false;  // última lectura sin filtrar
+    unsigned long lastChangeMs = 0;
+    unsigned long pressedAtMs  = 0;
+    bool     longPressFired  = false;
+};
+
+Button btn;
+
+
+// ============================================================
+//  SETUP
+// ============================================================
+void setup() {
+    Serial.begin(115200);
+    delay(300);
+
+    Serial.println();
+    Serial.println("================================================");
+    Serial.printf("  %s  v%s\n", FW_NAME, FW_VERSION);
+    Serial.println("  Sonda de tres estratos");
+    Serial.println("================================================");
+
+    // --- Botón de configuración ---
+    pinMode(BTN_BOOT, INPUT_PULLUP);
+
+    // --- Watchdog: dos capas ---
+    watchdog_init();
+
+    // --- Configuración y contadores ---
+    store.load(settings);
+
+    uint8_t reason = (uint8_t)esp_reset_reason();
+    store.recordBoot(reason, counters);
+
+    Serial.printf("[BOOT] Motivo: %s (%s)\n",
+                  resetReasonText(reason), resetReasonLongText(reason));
+    Serial.printf("[BOOT] Arranques totales: %lu | Cortes de luz: %lu | Cuelgues: %lu\n",
+                  (unsigned long)counters.bootTotal,
+                  (unsigned long)counters.powerOn,
+                  (unsigned long)(counters.crashPanic + counters.wdtReset));
+
+    // --- Pantalla ---
+    display.begin(settings.displayEnabled);
+    display.showSplash(settings.deviceId, String(FW_VERSION));
+    delay(1200);
+    watchdog_kick();
+
+    // --- Sensores ---
+    if (!sensors.begin()) {
+        Serial.println("[BOOT] Sensores incompletos. Se continua igualmente.");
+    }
+    sensors.applyCalibration(settings.tslGain, settings.tslIntegration,
+                             settings.luxScale);
+    watchdog_kick();
+
+    // --- Red ---
+    //
+    // OJO: no se llama a net.begin() si vamos a abrir el portal.
+    // net.begin() pone el driver en modo estacion (lo que arranca
+    // el stack de radio) y portal.begin() lo cambia a modo AP.
+    // Ese cambio de modo con el driver ya corriendo es justo donde
+    // la sonda se colgaba.
+    if (!store.isConfigured(settings)) {
+        Serial.println("[BOOT] Sin SSID configurado. Abriendo portal.");
+        openPortal();
+    } else {
+        net.begin(settings);
+        net.connect();
+        state = STATE_RUNNING;
+        nextUploadAt = millis();   // primer ciclo inmediato
+    }
+
+    diag.capture(lastDiag, counters, net.rssi(), net.ip());
+    refreshScreen();
+
+    Serial.println("[BOOT] Inicializacion completa.");
+    printHelp();
+    watchdog_kick();
+}
+
+
+// ============================================================
+//  LOOP
+// ============================================================
+void loop() {
+    watchdog_kick();
+    unsigned long now = millis();
+
+    handleSerial();
+    handleButton(now);
+
+    // --- Portal abierto: no correr el ciclo normal ---
+    if (state == STATE_PORTAL) {
+        portal.handle();
+        handlePortalResult();
+        delay(20);
+        return;
+    }
+
+    // --- Ciclo de lectura y envío ---
+    // Comparación con resta firmada: millis() se desborda a los
+    // ~49.7 días y un ">=" directo dejaría de disparar el ciclo.
+    if ((long)(now - nextUploadAt) >= 0) {
+        runCycle();
+        nextUploadAt = millis() + settings.intervalS * 1000UL;
+    }
+
+    // --- Pantalla (cada 5 s) ---
+    if (now - lastScreenMs >= 5000) {
+        lastScreenMs = now;
+        refreshScreen();
+    }
+
+    delay(50);
+}
+
+
+// ============================================================
+//  runCycle() — un ciclo completo de lectura y envío
+// ============================================================
+void runCycle() {
+    Serial.println();
+    Serial.println("[CICLO] Iniciando ciclo de lectura...");
+
+    // 1. Leer sensores
+    SensorReading r = sensors.readAll();
+    watchdog_kick();
+
+    if (!r.valid) {
+        counters.readFail++;
+        store.saveCounters(counters);
+        consecutiveErrors++;
+        Serial.println("[CICLO] Lectura invalida.");
+        handleError("Lectura invalida");
+        return;
+    }
+
+    lastReading = r;
+    hasReading  = true;
+    counters.readOk++;
+    consecutiveErrors = 0;
+
+    printReading(r);
+
+    // 2. Enviar
+    diag.capture(lastDiag, counters, net.rssi(), net.ip());
+
+    bool ok = false;
+    if (net.ensureConnected()) {
+        ok = uploader.upload(settings, r, lastDiag);
+    } else {
+        Serial.println("[CICLO] Sin WiFi: no se puede enviar.");
+    }
+
+    if (ok) {
+        counters.uploadOk++;
+        lastUploadText = "OK";
+    } else {
+        counters.uploadFail++;
+        lastUploadText = uploader.lastResultText();
+        consecutiveErrors++;
+    }
+    store.saveCounters(counters);
+    watchdog_kick();
+
+    Serial.printf("[CICLO] Fin. Envio: %s\n", lastUploadText.c_str());
+
+    if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+        handleError("Demasiados errores seguidos");
+    }
+
+    refreshScreen();
+}
+
+
+// ------------------------------------------------------------
+//  handleError()
+// ------------------------------------------------------------
+void handleError(const char* msg) {
+    Serial.printf("[ERROR] %s (consecutivos: %u/%u)\n",
+                  msg, consecutiveErrors, MAX_CONSECUTIVE_ERRORS);
+
+    if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+        Serial.println("[ERROR] Reinicio controlado para recuperar el equipo.");
+        Serial.flush();
+        delay(500);
+        ESP.restart();
+    }
+
+    watchdog_kick();
+}
+
+
+// ============================================================
+//  Botón BOOT
+//
+//  · Pulsación corta  -> alterna pantalla de diagnóstico
+//  · Pulsación 3 s    -> abre el portal de configuración
+// ============================================================
+void handleButton(unsigned long now) {
+    // Lectura física: true = botón presionado
+    bool raw = (BTN_ACTIVE_LOW) ? (digitalRead(BTN_BOOT) == LOW)
+                                : (digitalRead(BTN_BOOT) == HIGH);
+
+    // Anti-rebote por tiempo
+    if (raw != btn.lastRaw) {
+        btn.lastChangeMs = now;
+        btn.lastRaw      = raw;
+    }
+    if ((now - btn.lastChangeMs) < 40) return;   // aún inestable
+
+    if (raw != btn.pressed) {
+        btn.pressed = raw;
+
+        if (raw) {
+            // Recién presionado
+            btn.pressedAtMs    = now;
+            btn.longPressFired = false;
+        } else {
+            // Recién soltado: si no llegó al umbral largo, es pulsación corta
+            if (!btn.longPressFired &&
+                (now - btn.pressedAtMs) < BTN_LONG_PRESS_MS) {
+                static bool diagView = false;
+                diagView = !diagView;
+                diag.capture(lastDiag, counters, net.rssi(), net.ip());
+                if (diagView) display.showDiagnostics(lastDiag, net.ip(), net.rssi());
+                else          refreshScreen();
+            }
+        }
+    }
+
+    // Pulsación larga mantenida: abrir portal una sola vez
+    if (btn.pressed && !btn.longPressFired &&
+        (now - btn.pressedAtMs) >= BTN_LONG_PRESS_MS) {
+        btn.longPressFired = true;
+        openPortal();
+    }
+}
+
+
+// ============================================================
+//  Portal de configuración
+// ============================================================
+void openPortal() {
+    if (state == STATE_PORTAL) return;
+
+    diag.capture(lastDiag, counters, net.rssi(), net.ip());
+    portal.begin(settings, lastDiag);
+    display.showPortal(portal.apSsid(), portal.apIP().toString());
+    state = STATE_PORTAL;
+}
+
+
+void handlePortalResult() {
+    if (portal.hasNewSettings()) {
+        settings = portal.result();
+        store.save(settings);
+        Serial.println("[PORTAL] Configuracion guardada. Reiniciando...");
+        portal.stop();
+        delay(300);
+        ESP.restart();
+    }
+
+    if (portal.wantsFactoryReset()) {
+        Serial.println("[PORTAL] Restaurando valores de fabrica...");
+        store.factoryReset();
+        portal.stop();
+        delay(300);
+        ESP.restart();
+    }
+
+    if (portal.wantsReboot()) {
+        Serial.println("[PORTAL] Reiniciando por pedido del usuario...");
+        portal.stop();
+        delay(300);
+        ESP.restart();
+    }
+}
+
+
+// ============================================================
+//  Pantalla
+// ============================================================
+void refreshScreen() {
+    if (!settings.displayEnabled) return;
+
+    diag.capture(lastDiag, counters, net.rssi(), net.ip());
+
+    if (state == STATE_PORTAL) {
+        display.showPortal(portal.apSsid(), portal.apIP().toString());
+        return;
+    }
+
+    // También con resta firmada, por el mismo motivo de desborde.
+    unsigned long untilNext = nextUploadAt - millis();
+    uint32_t remaining = ((long)untilNext > 0)
+                       ? (uint32_t)(untilNext / 1000UL)
+                       : 0;
+
+    display.showReading(lastReading, lastDiag, net.isConnected(),
+                        lastUploadText, remaining);
+}
+
+
+// ============================================================
+//  Comandos por puerto serie
+// ============================================================
+void printHelp() {
+    Serial.println();
+    Serial.println("  Comandos serie:");
+    Serial.println("    t  autotest de sensores");
+    Serial.println("    i  informe de diagnostico");
+    Serial.println("    p  abrir portal de configuracion");
+    Serial.println("    r  reiniciar");
+    Serial.println("    f  restaurar valores de fabrica");
+    Serial.println();
+}
+
+
+void printReading(const SensorReading &r) {
+    Serial.println("[CICLO] Lectura:");
+    for (uint8_t i = 0; i < 3; i++) {
+        Serial.printf("   Estrato %-5s T=%6.2f C  H=%5.2f %%\n",
+                      SensorManager::estratoName(i), r.temp[i], r.hum[i]);
+    }
+    Serial.printf("   Luz: %lu lux | compuesta(CH0)=%u | infrarroja(CH1)=%u\n",
+                  (unsigned long)r.lux, r.full, r.ir);
+    if (r.saturated) {
+        Serial.printf("   [AVISO] sensor de luz saturado (rango: ganancia %s, integracion %u)\n",
+                      r.gainUsed ? "16x" : "1x", r.integUsed);
+    }
+}
+
+
+void printDiagReport() {
+    diag.capture(lastDiag, counters, net.rssi(), net.ip());
+    Serial.println();
+    Serial.println("=============== DIAGNOSTICO ===============");
+    Serial.printf("  Firmware        : %s v%s\n", FW_NAME, FW_VERSION);
+    Serial.printf("  Device ID       : %s\n", settings.deviceId.c_str());
+    Serial.printf("  Uptime          : %lu s\n", (unsigned long)lastDiag.uptimeS);
+    Serial.printf("  Reset           : %s (%s)\n",
+                  resetReasonText(lastDiag.resetReason),
+                  resetReasonLongText(lastDiag.resetReason));
+    Serial.println("  --- Contadores persistentes ---");
+    Serial.printf("  Arranques totales : %lu\n", (unsigned long)lastDiag.bootTotal);
+    Serial.printf("  Cortes de luz     : %lu\n", (unsigned long)lastDiag.powerOn);
+    Serial.printf("  Brownout          : %lu\n", (unsigned long)lastDiag.brownout);
+    Serial.printf("  Reinicios SW      : %lu\n", (unsigned long)lastDiag.swReset);
+    Serial.printf("  Cuelgues (panic)  : %lu\n", (unsigned long)lastDiag.crashPanic);
+    Serial.printf("  Cuelgues (WDT)    : %lu\n", (unsigned long)lastDiag.wdtReset);
+    Serial.printf("  Otros             : %lu\n", (unsigned long)lastDiag.unknownReset);
+    Serial.println("  --- Operacion ---");
+    Serial.printf("  Lecturas OK/fallo : %lu / %lu\n",
+                  (unsigned long)lastDiag.readOk, (unsigned long)lastDiag.readFail);
+    Serial.printf("  Envios OK/fallo   : %lu / %lu\n",
+                  (unsigned long)lastDiag.uploadOk, (unsigned long)lastDiag.uploadFail);
+    Serial.println("  --- Sistema ---");
+    Serial.printf("  Heap libre        : %lu (min %lu, bloque %lu)\n",
+                  (unsigned long)lastDiag.freeHeap,
+                  (unsigned long)lastDiag.minFreeHeap,
+                  (unsigned long)lastDiag.maxAllocBlock);
+    Serial.printf("  WiFi              : %s  IP %s  RSSI %ld dBm\n",
+                  net.isConnected() ? "conectado" : "desconectado",
+                  net.ip().c_str(), (long)net.rssi());
+    Serial.printf("  Intervalo         : %lu s\n", (unsigned long)settings.intervalS);
+    Serial.println("===========================================");
+    Serial.println();
+}
+
+
+void handleSerial() {
+    while (Serial.available()) {
+        char c = Serial.read();
+        switch (c) {
+            case 't': case 'T':
+                sensors.selfTest();
+                break;
+
+            case 'i': case 'I':
+                printDiagReport();
+                break;
+
+            case 'p': case 'P':
+                openPortal();
+                break;
+
+            case 'r': case 'R':
+                Serial.println("[SERIE] Reiniciando...");
+                Serial.flush();
+                delay(200);
+                ESP.restart();
+                break;
+
+            case 'f': case 'F':
+                Serial.println("[SERIE] Restaurando valores de fabrica...");
+                store.factoryReset();
+                Serial.flush();
+                delay(200);
+                ESP.restart();
+                break;
+
+            case '\n': case '\r': case ' ':
+                break;
+
+            default:
+                printHelp();
+                break;
+        }
+    }
+}

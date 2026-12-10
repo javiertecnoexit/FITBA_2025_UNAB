@@ -1,0 +1,114 @@
+#include "net_wifi.h"
+#include "config.h"
+#include "watchdog.h"
+
+#include <WiFi.h>
+
+
+// ============================================================
+//  NET_WIFI.CPP
+// ============================================================
+
+
+void NetWifi::begin(const Settings &s) {
+    _ssid = s.wifiSsid;
+    _pass = s.wifiPass;
+    _reconnects = 0;
+
+    WiFi.persistent(false);      // no escribir credenciales en la flash del SDK
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(false); // lo manejamos nosotros, con backoff
+}
+
+
+bool NetWifi::isConnected() const {
+    return WiFi.status() == WL_CONNECTED;
+}
+
+
+int32_t NetWifi::rssi() const {
+    return isConnected() ? WiFi.RSSI() : 0;
+}
+
+
+String NetWifi::ip() const {
+    return isConnected() ? WiFi.localIP().toString() : String("-");
+}
+
+
+String NetWifi::ssid() const {
+    return _ssid;
+}
+
+
+// ------------------------------------------------------------
+//  connect() — intentos con espera progresiva
+//
+//  Espera progresiva porque el escenario típico es: se corta la
+//  luz, la sonda vuelve a encender ANTES que el router. Un solo
+//  intento corto la dejaría sin datos hasta el próximo ciclo.
+// ------------------------------------------------------------
+bool NetWifi::connect() {
+    if (_ssid.length() == 0) {
+        Serial.println("[WIFI] Sin SSID configurado. No se puede conectar.");
+        return false;
+    }
+
+    // Esperas progresivas entre intentos (en segundos)
+    static const uint8_t BACKOFF_S[] = { 0, 5, 15, 30 };
+
+    for (uint8_t attempt = 1; attempt <= WIFI_MAX_ATTEMPTS; attempt++) {
+        watchdog_kick();
+
+        uint8_t wait = BACKOFF_S[attempt - 1];
+        if (wait > 0) {
+            Serial.printf("[WIFI] Esperando %us antes del intento %u/%u...\n",
+                          wait, attempt, WIFI_MAX_ATTEMPTS);
+            for (uint8_t t = 0; t < wait; t++) {
+                watchdog_kick();
+                delay(1000);
+            }
+        }
+
+        Serial.printf("[WIFI] Intento %u/%u — SSID: %s\n",
+                      attempt, WIFI_MAX_ATTEMPTS, _ssid.c_str());
+
+        WiFi.disconnect(true);
+        delay(100);
+        WiFi.mode(WIFI_STA);
+        WiFi.begin(_ssid.c_str(), _pass.c_str());
+
+        // Esperar hasta WIFI_CONNECT_TIMEOUT_MS
+        uint32_t start = millis();
+        while (millis() - start < WIFI_CONNECT_TIMEOUT_MS) {
+            watchdog_kick();
+            if (WiFi.status() == WL_CONNECTED) {
+                Serial.printf("[WIFI] Conectado. IP: %s  RSSI: %d dBm\n",
+                              WiFi.localIP().toString().c_str(), WiFi.RSSI());
+                _wasConnected = true;
+                return true;
+            }
+            delay(250);
+        }
+
+        Serial.printf("[WIFI] Intento %u sin exito (status=%d).\n",
+                      attempt, WiFi.status());
+    }
+
+    Serial.println("[WIFI] No se pudo conectar tras todos los intentos.");
+    return false;
+}
+
+
+// ------------------------------------------------------------
+//  ensureConnected()
+// ------------------------------------------------------------
+bool NetWifi::ensureConnected() {
+    if (isConnected()) return true;
+
+    if (_wasConnected) {
+        Serial.println("[WIFI] Conexion perdida. Reconectando...");
+        _reconnects++;
+    }
+    return connect();
+}
