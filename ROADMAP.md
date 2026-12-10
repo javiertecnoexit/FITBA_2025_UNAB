@@ -34,6 +34,25 @@ Estado del proyecto y decisiones pendientes.
 - [x] Validación física de lecturas y CRC-8 en los SHT31
 - [x] Backup de flash y procedimiento de restauración
 
+### Correcciones aplicadas tras la verificación en hardware
+
+Se encontraron probando la sonda real, no por revisión de código:
+
+| Problema | Síntoma | Corrección |
+|---|---|---|
+| Cambio de modo WiFi en caliente | *Crash loop* con `TG1WDT_SYS_RESET` al abrir el portal | Transición limpia `WIFI_OFF` → `WIFI_AP` antes de levantar el AP |
+| El portal frenaba las mediciones | Pantalla clavada en "portal", sin lecturas, sin poder verificar los sensores | El ciclo de medición corre **siempre**, incluso con el portal abierto y sin WiFi |
+| El formulario no podía guardar | El `<button form="cfg">` apuntaba a un `<form>` inexistente | Se envuelve el formulario completo en `<form id="cfg">` |
+| Un servidor caído reiniciaba la sonda | `MAX_CONSECUTIVE_ERRORS` contaba también fallos de envío | Solo los fallos de **lectura** disparan reinicio. Un envío fallido se registra y reintenta |
+| `Envio fallido (OK)` | El uploader devolvía su valor inicial cuando ni siquiera se intentaba | Estado explícito `Sin WiFi` |
+
+### Comportamiento agregado
+
+- **Pantalla con el portal abierto:** muestra datos de conexión **y** lecturas en vivo
+- **`/status` con lecturas actuales:** permite verificar los sensores desde el celular
+- **`/close` — Cerrar portal:** vuelve a la pantalla de lecturas sin reiniciar ni dejar de medir
+- **Cierre automático** del portal a los 20 minutos de inactividad: la sonda no puede quedar atrapada
+
 ---
 
 ## 3. API — pendiente

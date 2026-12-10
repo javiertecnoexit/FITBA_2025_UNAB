@@ -71,6 +71,11 @@
 #define BTN_LONG_PRESS_MS   3000    // mantener 3 s => abre portal
 #define BTN_POLL_MS           25    // frecuencia de sondeo
 
+// Cierre automatico del portal: por seguridad, la sonda no puede
+// quedar atrapada en modo configuracion para siempre. Al vencer,
+// vuelve a la pantalla de lecturas sin dejar de medir.
+#define PORTAL_AUTO_CLOSE_MS  1200000UL   // 20 minutos
+
 
 // ------------------------------------------------------------
 //  Watchdog

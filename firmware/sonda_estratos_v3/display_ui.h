@@ -30,7 +30,9 @@ public:
                      const String &lastUpload,
                      uint32_t nextUploadInS);
     void showDiagnostics(const Diag &d, const String &ip, int32_t rssi);
-    void showPortal(const String &apSsid, const String &apIp);
+    void showPortal(const String &apSsid, const String &apIp,
+                    const SensorReading &r, bool hasReading,
+                    const Diag &d, uint32_t nextInS);
 
     void setBacklight(bool on);
     bool enabled() const { return _enabled; }

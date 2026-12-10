@@ -22,6 +22,7 @@ bool ConfigPortal::begin(const Settings &incoming, const Diag &diag) {
     _saved     = false;
     _reboot    = false;
     _factory   = false;
+    _close     = false;
     _apSsid    = String("SONDA-") + incoming.deviceId;
     _startedAt = millis();
 
@@ -55,6 +56,7 @@ bool ConfigPortal::begin(const Settings &incoming, const Diag &diag) {
     _server.on("/save",    HTTP_POST, [this]() { _handleSave(); });
     _server.on("/factory", HTTP_GET,  [this]() { _handleFactory(); });
     _server.on("/reboot",  HTTP_GET,  [this]() { _handleReboot(); });
+    _server.on("/close",   HTTP_GET,  [this]() { _handleClose(); });
     _server.onNotFound([this]() { _handleNotFound(); });
 
     _server.begin();
@@ -80,6 +82,14 @@ void ConfigPortal::handle() {
     _dns.processNextRequest();
     _server.handleClient();
     watchdog_kick();
+
+    // Cierre automatico de seguridad: si nadie lo usa, el portal no
+    // puede dejar a la sonda atrapada para siempre. El equipo sigue
+    // midiendo igual, pero vuelve a la pantalla de lecturas.
+    if (!_close && (millis() - _startedAt) >= PORTAL_AUTO_CLOSE_MS) {
+        Serial.println("[PORTAL] Sin actividad, cierre automatico.");
+        _close = true;
+    }
 }
 
 
@@ -88,7 +98,10 @@ void ConfigPortal::stop() {
     _server.stop();
     _dns.stop();
     WiFi.softAPdisconnect(true);
-    WiFi.mode(WIFI_STA);
+    // Transicion limpia, igual que al abrir. No se fuerza modo
+    // estacion: si la sonda no tiene WiFi configurado, quedar en
+    // STA al pedo solo consume.
+    WiFi.mode(WIFI_OFF);
     _running = false;
     Serial.println("[PORTAL] Portal cerrado.");
 }
@@ -170,6 +183,10 @@ String ConfigPortal::_htmlForm() const {
     b += "</b></div>";
 
     // --- Red ---
+    //
+    // El <form> agrupa TODOS los campos. Sin esta etiqueta el boton
+    // "Guardar" no envia nada: no habria formulario que postear.
+    b += "<form id=\"cfg\" method=\"post\" action=\"/save\">";
     b += "<h2>Red WiFi</h2>";
     b += "<label>Nombre de la red (SSID)</label>";
     b += "<input name=\"ssid\" value=\"";
@@ -259,14 +276,22 @@ String ConfigPortal::_htmlForm() const {
     b += ">Apagada</option>";
     b += "</select>";
 
+    b += "</form>";
+
     // --- Acciones ---
     b += "<h2>Acciones</h2>";
     b += "<button class=\"b g\" type=\"submit\" form=\"cfg\">Guardar y aplicar</button>";
     b += "<a class=\"b y\" href=\"/status\">Ver diagnostico</a>";
+    b += "<a class=\"b n\" href=\"/close\">Cerrar portal</a>";
     b += "<a class=\"b r\" href=\"/factory\" "
          "onclick=\"return confirm('Borrar toda la configuracion y los contadores?')\">"
          "Restaurar de fabrica</a>";
     b += "<a class=\"b n\" href=\"/reboot\">Reiniciar</a>";
+
+    b += "<div class=\"card\" style=\"font-size:12px;color:#94a3b8;margin-top:14px\">"
+         "Cerrar el portal no apaga la sonda: sigue midiendo y muestra las "
+         "lecturas en pantalla. Para configurar de nuevo, mantener el boton "
+         "BOOT 3 segundos.</div>";
 
     return b;
 }
@@ -295,6 +320,30 @@ String ConfigPortal::_htmlStatus() const {
         acc += "</td></tr>";
     };
     auto row = [&rowC](const char* k, const String &v) { rowC(k, v, ""); };
+
+    // --- Lecturas actuales ---
+    // Lo primero que se quiere saber con el portal abierto es si los
+    // sensores estan midiendo. Sin esto habria que abrir el monitor
+    // serie para comprobarlo.
+    b += "<h2>Lecturas actuales</h2><div class=\"card\"><table>";
+    if (_hasReading) {
+        rowC("Estrato ALTO",
+             String(_reading.temp[0], 1) + " C   " + String(_reading.hum[0], 1) + " %", "ok");
+        rowC("Estrato MEDIO",
+             String(_reading.temp[1], 1) + " C   " + String(_reading.hum[1], 1) + " %", "ok");
+        rowC("Estrato BAJO",
+             String(_reading.temp[2], 1) + " C   " + String(_reading.hum[2], 1) + " %", "ok");
+        row("Luminosidad",     String(_reading.lux) + " lux");
+        row("Compuesta (CH0)", String(_reading.full));
+        row("Infrarroja (CH1)", String(_reading.ir));
+        rowC("Sensor de luz", _reading.saturated ? "SATURADO" : "normal",
+             _reading.saturated ? "bad" : "ok");
+    } else {
+        rowC("Estado", "Sin lecturas todavia", "bad");
+    }
+    b += acc;
+    acc = "";
+    b += "</table></div>";
 
     // --- Sistema ---
     b += "<h2>Sistema</h2><div class=\"card\"><table>";
@@ -406,6 +455,19 @@ void ConfigPortal::_handleReboot() {
     _reboot = true;
     String b = "<h1>Reiniciando</h1><div class=\"card\">La sonda se reinicia.</div>";
     _server.send(200, "text/html", _htmlPage("Reiniciando", b));
+}
+
+
+void ConfigPortal::_handleClose() {
+    // Solo se cierra el portal. La sonda NO se reinicia y NO deja de
+    // medir: vuelve a la pantalla de lecturas.
+    _close = true;
+    String b = "<h1>Portal cerrado</h1><div class=\"card\">"
+               "La sonda vuelve a la pantalla de lecturas y sigue midiendo "
+               "normalmente. Para configurar de nuevo, mantener el boton "
+               "BOOT 3 segundos.</div>";
+    b += "<a class=\"b g\" href=\"/\">Volver</a>";
+    _server.send(200, "text/html", _htmlPage("Portal cerrado", b));
 }
 
 

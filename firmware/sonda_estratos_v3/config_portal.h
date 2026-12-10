@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include "settings.h"
 #include "diagnostics.h"
+#include "sensors.h"
 
 // TFT_eSPI define FS_NO_GLOBALS, que oculta la clase FS del scope
 // global. WebServer.h la usa sin calificar, así que la traemos
@@ -49,9 +50,17 @@ public:
 
     bool wantsReboot()       const { return _reboot; }
     bool wantsFactoryReset() const { return _factory; }
+    bool wantsClose()        const { return _close; }
 
     // Refresca los datos de diagnóstico mostrados en /status
     void updateDiag(const Diag &d) { _diag = d; }
+
+    // Refresca las lecturas mostradas en /status. Permite verificar
+    // los sensores desde el celular, sin monitor serie.
+    void updateReading(const SensorReading &r, bool has) {
+        _reading = r;
+        _hasReading = has;
+    }
 
     String apSsid() const { return _apSsid; }
     IPAddress apIP() const { return _apIp; }
@@ -61,8 +70,11 @@ private:
     bool        _saved   = false;
     bool        _reboot  = false;
     bool        _factory = false;
+    bool        _close   = false;
     Settings    _result;
     Diag        _diag;
+    SensorReading _reading;
+    bool        _hasReading = false;
     String      _apSsid;
     IPAddress   _apIp;
     unsigned long _startedAt = 0;
@@ -75,6 +87,7 @@ private:
     void _handleSave();
     void _handleFactory();
     void _handleReboot();
+    void _handleClose();
     void _handleNotFound();
 
     static String  _escape(const String &s);

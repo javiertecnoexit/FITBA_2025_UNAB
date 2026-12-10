@@ -85,15 +85,21 @@ enum SysState {
 
 SysState state = STATE_STARTING;
 
-unsigned long lastScreenMs = 0;
-unsigned long nextUploadAt = 0;    // millis() del próximo ciclo
-bool          hasReading   = false;
+unsigned long lastScreenMs  = 0;
+unsigned long lastReadingMs = 0;    // millis() de la última lectura válida
+unsigned long nextUploadAt  = 0;    // millis() del próximo ciclo
+bool          hasReading    = false;
 SensorReading lastReading;
 Diag          lastDiag;
 String        lastUploadText = "-";
 
-// Errores consecutivos (lectura + envío) para reinicio controlado
-uint8_t consecutiveErrors = 0;
+// Errores consecutivos de LECTURA, para reinicio controlado.
+//
+// Solo la lectura cuenta. Un fallo de ENVIO (API caida, sin WiFi,
+// servidor en desarrollo) no es un problema de la sonda: reiniciar
+// no lo resuelve y solo ensucia los contadores de cuelgues. Ese caso
+// se reporta y se reintenta en el proximo ciclo.
+uint8_t consecutiveReadErrors = 0;
 
 
 // ------------------------------------------------------------
@@ -171,13 +177,18 @@ void setup() {
     // la sonda se colgaba.
     if (!store.isConfigured(settings)) {
         Serial.println("[BOOT] Sin SSID configurado. Abriendo portal.");
+        Serial.println("[BOOT] La sonda sigue midiendo con el portal abierto.");
         openPortal();
     } else {
         net.begin(settings);
         net.connect();
-        state = STATE_RUNNING;
-        nextUploadAt = millis();   // primer ciclo inmediato
     }
+
+    // El primer ciclo corre SIEMPRE, haya o no WiFi y este o no el
+    // portal abierto. La sonda tiene que poder verificarse aunque
+    // la API todavia no exista.
+    state = STATE_RUNNING;
+    nextUploadAt = millis();
 
     diag.capture(lastDiag, counters, net.rssi(), net.ip());
     refreshScreen();
@@ -190,6 +201,11 @@ void setup() {
 
 // ============================================================
 //  LOOP
+//
+//  IMPORTANTE: el portal de configuracion NO frena las mediciones.
+//  La sonda sigue midiendo y mostrando datos aunque este abierta,
+//  y aunque no haya WiFi ni API. Una sonda que deja de medir
+//  porque falta configuracion no sirve para verificarla.
 // ============================================================
 void loop() {
     watchdog_kick();
@@ -198,15 +214,13 @@ void loop() {
     handleSerial();
     handleButton(now);
 
-    // --- Portal abierto: no correr el ciclo normal ---
-    if (state == STATE_PORTAL) {
+    // --- Portal: se atiende en paralelo, sin frenar el ciclo ---
+    if (portal.running()) {
         portal.handle();
         handlePortalResult();
-        delay(20);
-        return;
     }
 
-    // --- Ciclo de lectura y envío ---
+    // --- Ciclo de lectura y envío: corre SIEMPRE ---
     // Comparación con resta firmada: millis() se desborda a los
     // ~49.7 días y un ">=" directo dejaría de disparar el ciclo.
     if ((long)(now - nextUploadAt) >= 0) {
@@ -238,7 +252,7 @@ void runCycle() {
     if (!r.valid) {
         counters.readFail++;
         store.saveCounters(counters);
-        consecutiveErrors++;
+        consecutiveReadErrors++;
         Serial.println("[CICLO] Lectura invalida.");
         handleError("Lectura invalida");
         return;
@@ -247,36 +261,34 @@ void runCycle() {
     lastReading = r;
     hasReading  = true;
     counters.readOk++;
-    consecutiveErrors = 0;
+    consecutiveReadErrors = 0;
+    lastReadingMs = millis();
 
     printReading(r);
 
-    // 2. Enviar
+    // 2. Enviar. Si falla, NO es un error de la sonda: se registra y
+    // se reintenta en el proximo ciclo sin reiniciar el equipo.
     diag.capture(lastDiag, counters, net.rssi(), net.ip());
 
-    bool ok = false;
-    if (net.ensureConnected()) {
-        ok = uploader.upload(settings, r, lastDiag);
-    } else {
-        Serial.println("[CICLO] Sin WiFi: no se puede enviar.");
-    }
-
-    if (ok) {
+    if (!net.ensureConnected()) {
+        counters.uploadFail++;
+        lastUploadText = "Sin WiFi";
+        Serial.println("[CICLO] Sin WiFi: no se puede enviar. La medicion es valida igual.");
+    } else if (uploader.upload(settings, r, lastDiag)) {
         counters.uploadOk++;
         lastUploadText = "OK";
+        Serial.println("[CICLO] Envio correcto.");
     } else {
         counters.uploadFail++;
         lastUploadText = uploader.lastResultText();
-        consecutiveErrors++;
+        Serial.printf("[CICLO] Envio fallido (%s). No es critico: la sonda sigue midiendo.\n",
+                      lastUploadText.c_str());
     }
+
     store.saveCounters(counters);
     watchdog_kick();
 
-    Serial.printf("[CICLO] Fin. Envio: %s\n", lastUploadText.c_str());
-
-    if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-        handleError("Demasiados errores seguidos");
-    }
+    Serial.printf("[CICLO] Fin. Estado del envio: %s\n", lastUploadText.c_str());
 
     refreshScreen();
 }
@@ -286,11 +298,11 @@ void runCycle() {
 //  handleError()
 // ------------------------------------------------------------
 void handleError(const char* msg) {
-    Serial.printf("[ERROR] %s (consecutivos: %u/%u)\n",
-                  msg, consecutiveErrors, MAX_CONSECUTIVE_ERRORS);
+    Serial.printf("[ERROR] %s (lecturas fallidas consecutivas: %u/%u)\n",
+                  msg, consecutiveReadErrors, MAX_CONSECUTIVE_ERRORS);
 
-    if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-        Serial.println("[ERROR] Reinicio controlado para recuperar el equipo.");
+    if (consecutiveReadErrors >= MAX_CONSECUTIVE_ERRORS) {
+        Serial.println("[ERROR] Los sensores no responden. Reinicio controlado.");
         Serial.flush();
         delay(500);
         ESP.restart();
@@ -351,12 +363,11 @@ void handleButton(unsigned long now) {
 //  Portal de configuración
 // ============================================================
 void openPortal() {
-    if (state == STATE_PORTAL) return;
+    if (portal.running()) return;
 
     diag.capture(lastDiag, counters, net.rssi(), net.ip());
     portal.begin(settings, lastDiag);
-    display.showPortal(portal.apSsid(), portal.apIP().toString());
-    state = STATE_PORTAL;
+    refreshScreen();
 }
 
 
@@ -384,6 +395,14 @@ void handlePortalResult() {
         delay(300);
         ESP.restart();
     }
+
+    // Cerrar el portal NO reinicia ni detiene las mediciones: la
+    // sonda simplemente vuelve a la pantalla de lecturas.
+    if (portal.wantsClose()) {
+        Serial.println("[PORTAL] Portal cerrado. La sonda sigue midiendo.");
+        portal.stop();
+        refreshScreen();
+    }
 }
 
 
@@ -391,20 +410,29 @@ void handlePortalResult() {
 //  Pantalla
 // ============================================================
 void refreshScreen() {
-    if (!settings.displayEnabled) return;
-
     diag.capture(lastDiag, counters, net.rssi(), net.ip());
 
-    if (state == STATE_PORTAL) {
-        display.showPortal(portal.apSsid(), portal.apIP().toString());
-        return;
-    }
+    // Mantener al dia lo que muestra el portal, tanto si la pantalla
+    // esta encendida como si no: /status tiene que ver las lecturas.
+    portal.updateDiag(lastDiag);
+    portal.updateReading(lastReading, hasReading);
+
+    if (!settings.displayEnabled) return;
 
     // También con resta firmada, por el mismo motivo de desborde.
     unsigned long untilNext = nextUploadAt - millis();
     uint32_t remaining = ((long)untilNext > 0)
                        ? (uint32_t)(untilNext / 1000UL)
                        : 0;
+
+    // Con el portal abierto se muestran AMBAS cosas: los datos de
+    // conexion para poder configurar, y las lecturas en vivo para
+    // poder verificar que los sensores funcionan.
+    if (portal.running()) {
+        display.showPortal(portal.apSsid(), portal.apIP().toString(),
+                           lastReading, hasReading, lastDiag, remaining);
+        return;
+    }
 
     display.showReading(lastReading, lastDiag, net.isConnected(),
                         lastUploadText, remaining);

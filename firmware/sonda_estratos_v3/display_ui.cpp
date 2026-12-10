@@ -207,25 +207,82 @@ void DisplayUI::showDiagnostics(const Diag &d, const String &ip, int32_t rssi) {
 
 // ------------------------------------------------------------
 //  Portal abierto
+//
+//  Muestra DOS cosas a la vez, a proposito:
+//    · los datos de la red para poder configurar
+//    · las lecturas en vivo para poder VERIFICAR la sonda
+//
+//  Una pantalla que solo diga "portal abierto" no sirve para
+//  comprobar que los sensores funcionan.
 // ------------------------------------------------------------
-void DisplayUI::showPortal(const String &apSsid, const String &apIp) {
+void DisplayUI::showPortal(const String &apSsid, const String &apIp,
+                           const SensorReading &r, bool hasReading,
+                           const Diag &d, uint32_t nextInS) {
     if (!_enabled) return;
+    watchdog_kick();
 
     s_tft.fillScreen(COLOR_BLACK);
     _header("CONFIGURACION", "PORTAL");
 
+    // --- Datos de conexion ---
     s_tft.setTextDatum(MC_DATUM);
     s_tft.setTextColor(COLOR_YELLOW, COLOR_BLACK);
-    s_tft.drawString("Conectate a esta red", SCREEN_WIDTH / 2, 70, 2);
+    s_tft.drawString("Red: " + apSsid, SCREEN_WIDTH / 2, 38, 2);
 
-    s_tft.setTextColor(COLOR_WHITE, COLOR_BLACK);
-    s_tft.drawRoundRect(14, 90, SCREEN_WIDTH - 28, 46, 8, COLOR_CYAN);
-    s_tft.drawString(apSsid, SCREEN_WIDTH / 2, 113, 4);
-
-    s_tft.setTextColor(COLOR_LIGHTGRAY, COLOR_BLACK);
-    s_tft.drawString("Luego abri el navegador en:", SCREEN_WIDTH / 2, 158, 2);
     s_tft.setTextColor(COLOR_CYAN, COLOR_BLACK);
-    s_tft.drawString("http://" + apIp + "/", SCREEN_WIDTH / 2, 182, 2);
+    s_tft.drawString("http://" + apIp + "/", SCREEN_WIDTH / 2, 56, 2);
 
-    _footer("El portal se cierra al guardar");
+    s_tft.drawFastHLine(10, 68, SCREEN_WIDTH - 20, COLOR_DARKGRAY);
+
+    // --- Lecturas en vivo ---
+    s_tft.setTextDatum(ML_DATUM);
+    s_tft.setTextColor(COLOR_LIGHTGRAY, COLOR_BLACK);
+    s_tft.drawString("LECTURAS EN VIVO", 10, 78, 2);
+
+    static const char* NAMES[3] = { "ALTO", "MEDIO", "BAJO" };
+    static const uint16_t COLORS[3] = { COLOR_ORANGE, COLOR_CYAN, COLOR_GREEN };
+
+    for (uint8_t i = 0; i < 3; i++) {
+        int y = 98 + (int)i * 22;
+
+        s_tft.setTextDatum(ML_DATUM);
+        s_tft.setTextColor(COLORS[i], COLOR_BLACK);
+        s_tft.drawString(NAMES[i], 10, y, 2);
+
+        s_tft.setTextDatum(MR_DATUM);
+        s_tft.setTextColor(COLOR_WHITE, COLOR_BLACK);
+        s_tft.drawString(String(r.temp[i], 1) + "C", 172, y, 2);
+
+        s_tft.setTextDatum(MR_DATUM);
+        s_tft.setTextColor(COLOR_LIGHTGRAY, COLOR_BLACK);
+        s_tft.drawString(String(r.hum[i], 0) + "%", 232, y, 2);
+    }
+
+    s_tft.drawFastHLine(10, 164, SCREEN_WIDTH - 20, COLOR_DARKGRAY);
+
+    // --- Luz ---
+    s_tft.setTextDatum(ML_DATUM);
+    s_tft.setTextColor(COLOR_YELLOW, COLOR_BLACK);
+    s_tft.drawString("LUZ", 10, 182, 2);
+
+    s_tft.setTextDatum(MR_DATUM);
+    s_tft.setTextColor(COLOR_YELLOW, COLOR_BLACK);
+    s_tft.drawString(String(r.lux) + " lx", 232, 178, 4);
+
+    s_tft.setTextDatum(ML_DATUM);
+    s_tft.setTextColor(COLOR_DARKGRAY, COLOR_BLACK);
+    s_tft.drawString("comp " + String(r.full) + "  ir " + String(r.ir), 10, 200, 2);
+
+    // --- Cierre del portal ---
+    s_tft.setTextDatum(MR_DATUM);
+    s_tft.setTextColor(COLOR_DARKGRAY, COLOR_BLACK);
+    s_tft.drawString("cerrar: /close", 232, 200, 2);
+
+    // --- Pie ---
+    String foot;
+    if (!hasReading)        foot = "Muestreando...";
+    else if (nextInS == 0)  foot = "Leyendo ahora...";
+    else if (nextInS >= 60) foot = "Proxima lectura en " + String(nextInS / 60) + " min";
+    else                    foot = "Proxima lectura en " + String(nextInS) + " s";
+    _footer(foot);
 }
