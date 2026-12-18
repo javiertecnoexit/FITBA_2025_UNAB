@@ -135,17 +135,54 @@
 
 
 // ------------------------------------------------------------
+//  Identidad de la unidad
+//
+//  Cada sonda lleva su propio device_id. En lugar de editar este
+//  archivo por unidad (y arriesgarse a dejar un ID mal puesto),
+//  se crea un archivo identidad.h junto al sketch con:
+//
+//      #pragma once
+//      #define DEFAULT_DEVICE_ID "estratos_02"
+//
+//  Si ese archivo existe, su valor manda sobre el de abajo.
+//  Un solo codigo para todas las unidades, una identidad por
+//  archivo. Ver README.
+// ------------------------------------------------------------
+#if defined(__has_include)
+#  if __has_include("identidad.h")
+#    include "identidad.h"
+#  endif
+#endif
+
+#ifndef DEFAULT_DEVICE_ID
+#define DEFAULT_DEVICE_ID     "estratos_01"
+#endif
+
+
+// ------------------------------------------------------------
 //  Valores por defecto de fábrica
 //
 //  Solo se usan la primera vez, o después de "Restaurar
 //  valores de fábrica" desde el portal. Luego manda NVS.
+//  Todos se pueden sobreescribir desde identidad.h.
 // ------------------------------------------------------------
-#define DEFAULT_DEVICE_ID     "estratos_01"
+#ifndef DEFAULT_API_URL
 #define DEFAULT_API_URL       "https://fitba-dashboard.hltk7s.easypanel.host/api_recibir.php"
+#endif
+
+#ifndef DEFAULT_API_KEY
 #define DEFAULT_API_KEY       "tu_api_key_secreta"
+#endif
+
 #define DEFAULT_INTERVAL_S    600      // 10 minutos
+
+#ifndef DEFAULT_WIFI_SSID
 #define DEFAULT_WIFI_SSID     ""
+#endif
+
+#ifndef DEFAULT_WIFI_PASS
 #define DEFAULT_WIFI_PASS     ""
+#endif
 
 
 // ------------------------------------------------------------

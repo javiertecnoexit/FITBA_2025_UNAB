@@ -4,6 +4,11 @@
 #  Repositorio PUBLICO. Ningun secreto real puede entrar.
 # ============================================================
 
+# --- Identidad por unidad ---
+# Cada sonda lleva su propio identidad.h con el device_id.
+# Es de UNA sola unidad: no se comparte ni se versiona.
+identidad.h
+
 # --- Entorno y secretos ---
 .env
 .env.*

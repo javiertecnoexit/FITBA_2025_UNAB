@@ -113,6 +113,31 @@ Se encontraron probando la sonda real, no por revisión de código:
 | 4 | **¿Mover la clave a header?** | Seguridad vs. compatibilidad | Hacerlo ahora con compatibilidad · Dejar para después |
 | 5 | **¿Quién es dueño del dominio del endpoint?** | La URL por defecto está en el firmware público | Confirmar que el dominio se mantiene |
 | 6 | **¿Nivel de validación del certificado TLS?** | Ver [`SEGURIDAD.md`](docs/SEGURIDAD.md#3-transporte) | `setInsecure` (hoy) · CA embebida (más seguro, menos tolerante) |
+| 7 | **¿Migrar toda la flota a un solo firmware?** | Hay dos implementaciones conviviendo: Arduino v3 y MicroPython. Ambas publican al mismo endpoint con formatos compatibles (v3 y v2), pero duplican el mantenimiento | Migrar todo a Arduino · Dejar convivir · Migrar a MicroPython |
+
+---
+
+## 6.1 Flota mixta: dos firmwares conviviendo
+
+Detectado al migrar la segunda sonda. **No es un problema para la API** — los
+dos formatos son compatibles (ver [`API.md`](docs/API.md#10-dos-productores-de-datos-flota-mixta)) —
+pero sí es un factor de mantenimiento.
+
+| | Sondas Arduino | Sondas MicroPython |
+|---|---|---|
+| Firmware | `sonda_estratos_v3` v3.0.0 | MicroPython v1.26.0 |
+| Lenguaje | C++ / Arduino | Python |
+| Aplicación | 20 archivos `.cpp/.h` | `main.py`, `sensors.py`, `display_manager.py`, `data_manager.py`, `config.py`, `system_stats.py` |
+| Payload | v3 | v2 |
+| Sensores | 3× SHT31 + TSL2561 + ST7789 | Ídem (mismos sensores) |
+
+> La versión MicroPython es una **implementación anterior del mismo proyecto**,
+> con la misma arquitectura conceptual (módulos de sensores, pantalla y envío de
+> datos) y los mismos periféricos.
+>
+> **Antes de borrar una unidad MicroPython**, hacer backup de la flash: el código
+> Python vive en el sistema de archivos y `erase-flash` lo destruye. Con el
+> volcado de 4 MB queda preservado y es extraíble.
 
 ---
 

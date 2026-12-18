@@ -48,6 +48,7 @@ salud de la sonda a distancia (incluida la frecuencia de cortes de luz).
 | [`docs/SEGURIDAD.md`](docs/SEGURIDAD.md) | Hardening obligatorio de la API | Desarrollador de API |
 | [`firmware/sonda_estratos_v3/`](firmware/sonda_estratos_v3/) | Firmware completo del ESP32 (v3.0.0), compilado y verificado en hardware | Firmware |
 | [`ejemplos/`](ejemplos/) | Payloads reales, script de prueba y **simulador de sonda** | Todos |
+| [`herramientas/`](herramientas/) | Monitor serie, envío de comandos y setup del toolchain | Firmware / campo |
 | [`ROADMAP.md`](ROADMAP.md) | Qué está hecho, qué falta, decisiones pendientes | Todos |
 
 ---

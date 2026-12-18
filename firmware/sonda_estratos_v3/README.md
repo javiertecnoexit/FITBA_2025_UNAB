@@ -121,6 +121,36 @@ python herramientas\escuchar_serie.py COM6 20
 
 ---
 
+## Identidad por unidad (varias sondas)
+
+Cada sonda lleva su propio `device_id`. **No hay que editar el código** para
+cambiarlo: se crea un archivo `identidad.h` junto al sketch, con lo mínimo:
+
+```c
+#pragma once
+#define DEFAULT_DEVICE_ID   "estratos_02"
+```
+
+Al compilar, si `identidad.h` existe su valor manda sobre el de `config.h`. Un
+solo código para todas las unidades, una identidad por archivo.
+
+| Situación | Qué pasa |
+|---|---|
+| Con `identidad.h` | Usa ese `device_id` como valor de fábrica |
+| Sin `identidad.h` | Usa `DEFAULT_DEVICE_ID` de `config.h` (`estratos_01`) |
+
+También se pueden sobreescribir `DEFAULT_API_URL`, `DEFAULT_API_KEY`,
+`DEFAULT_WIFI_SSID` y `DEFAULT_WIFI_PASS` desde el mismo archivo.
+
+> **`identidad.h` es de UNA unidad y no se sube al repositorio común** (está en
+> `.gitignore`). Se crea al momento de compilar cada sonda.
+>
+> Recordar que el `device_id` **también se puede cambiar en caliente** desde el
+> portal, sin recompilar. `identidad.h` sirve para dejarlo definido de fábrica y
+> no tener que acordarse después.
+
+---
+
 ## Configuración (portal cautivo)
 
 Nada se compila en el código: todo se cambia en caliente y vive en **NVS**,

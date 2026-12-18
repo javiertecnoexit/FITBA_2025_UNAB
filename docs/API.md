@@ -359,7 +359,49 @@ completo antes de desplegar varias sondas.
 
 ---
 
-## 10. Ejemplo mínimo aceptable
+## 10. Dos productores de datos (flota mixta)
+
+**Importante para el desarrollo de la API:** no todo el hardware corre el mismo
+firmware. Hay dos implementaciones del mismo proyecto y las dos publican hacia
+**el mismo endpoint**.
+
+| | Sondas Arduino (v3) | Sondas MicroPython |
+|---|---|---|
+| Firmware | `sonda_estratos_v3` v3.0.0 | MicroPython v1.26.0 |
+| Payload | **v3 (superconjunto del v2)** | **v2** |
+| Qué manda | 3 estratos + `luminosity` + `infrared` + `full_spectrum` + `light_sensor` + `diagnostics` + `uptime_s` | 3 estratos + `luminosity` + `timestamp` |
+| Diagnóstico | Sí, completo | No |
+| `timestamp` | Segundos desde el arranque | Segundos desde el arranque |
+
+**Formato que envía la versión MicroPython** (verificado sobre el binario real):
+
+```python
+payload = {
+    'device_id': DEVICE_ID,
+    'api_key': API_KEY,
+    'sensor_readings': [{
+        'estrato_alto':  {'temperature': ..., 'humidity': ...},
+        'estrato_medio': {'temperature': ..., 'humidity': ...},
+        'estrato_bajo':  {'temperature': ..., 'humidity': ...},
+        'luminosity': ...,
+        'timestamp': ...
+    }]
+}
+```
+
+### Consecuencia: implementar el v3 alcanza
+
+El formato v3 es **superconjunto estricto** del v2. Una API que acepte el v3
+automáticamente acepta el v2, porque las diferencias son campos **adicionales**.
+
+Por eso la regla de tolerancia de §8 es ineludible: **ignorar campos desconocidos
+sin fallar**. Es lo que permite que convivan las dos familias de firmware sin
+coordinar despliegues.
+
+> **Sobre `timestamp` en ambas versiones:** sigue siendo uptime, nunca un epoch.
+> La fecha la asigna el servidor en los dos casos.
+
+## 11. Ejemplo mínimo aceptable
 
 Si por alguna razón llegara un payload recortado, esto es lo indispensable:
 
