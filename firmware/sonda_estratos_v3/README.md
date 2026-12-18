@@ -121,6 +121,97 @@ python herramientas\escuchar_serie.py COM6 20
 
 ---
 
+## ⚠️ Las unidades NO están cableadas todas igual
+
+Verificado sobre dos sondas reales del mismo diseño: **los pines de la pantalla
+difieren entre unidades**.
+
+| | Sonda 1 | Sonda 2 |
+|---|---|---|
+| I2C0 (SDA / SCL) | 21 / 22 | 21 / 22 |
+| I2C1 (SDA / SCL) | 26 / 27 | 26 / 27 |
+| SCLK / MOSI | 18 / 23 | 18 / 23 |
+| **DC** | **16** | **15** |
+| **RST** | **17** | **4** |
+| BL | 13 | 13 |
+| CS | 5 | sin usar (pin atado en el panel) |
+
+Por eso **cada unidad necesita su `identidad.h`** y una verificación propia.
+Compilar con los valores por defecto para una unidad que no corresponde da un
+síntoma muy concreto y engañoso:
+
+> **Se enciende el backlight pero la pantalla queda en negro.**
+>
+> Es exactamente lo que pasa: `TFT_BL` suele coincidir (GPIO 13), así que la
+> luz de fondo funciona y parece que la pantalla está "encendida". Pero como
+> `DC` y `RST` no llegan al panel, nunca recibe comandos y no dibuja nada.
+
+### Checklist de verificación por unidad
+
+1. **Monitor serie al arrancar** — los cuatro sensores deben responder
+   (`[SENS] ... OK`). Si responden, los buses I2C están bien cableados.
+2. **Autotest** (`t`) — escanea ambos buses y confirma las direcciones.
+3. **Mirar la pantalla** — debe mostrar lecturas legibles.
+   **Este paso no se puede saltear.** El log dice `[PANT] Pantalla lista`
+   aunque no haya imagen, porque TFT_eSPI no reporta errores de cableado:
+   inicializa y devuelve sin protestar.
+4. **Prueba de calor** — para confirmar el mapeo de estratos (ver abajo).
+
+> Las direcciones I2C **sí son iguales** en todas las unidades verificadas.
+> Lo que varía es el display.
+
+---
+
+## Cómo verificar el mapeo de estratos
+
+El autotest (`t`) confirma que los sensores responden en los **pines y
+direcciones correctos**. Lo que **no** puede decir es cuál de los tres SHT31
+físicos es el ALTO, cuál el MEDIO y cuál el BAJO: eso depende de cómo se armó
+cada unidad, y la sonda está cerrada.
+
+### Por qué hay que verificarlo
+
+Las fuentes del proyecto se contradecían:
+
+| Fuente | Fecha | `0x45` (bus 0) es… |
+|---|---|---|
+| `interior_V2_3niveles/sensors.py` (MicroPython) | 22/11/2025 | MEDIO |
+| `Sensor_interior_e_niveles_V2/conexiones.txt` ("nuevo diagrama seguro") | 18/03/2026 | **BAJO** |
+
+El firmware v3 sigue el **diagrama más nuevo**. Si la unidad se armó con la
+convenión anterior, el gradiente vertical queda invertido y las conclusiones
+agronómicas salen al revés.
+
+### La prueba — 2 minutos, sin abrir la sonda
+
+1. Dejar la sonda en reposo y anotar las tres temperaturas (comando `t`).
+2. **Calentar solo el extremo inferior** de la carcasa: con la mano, soplando
+   aire caliente, o apoyándola un momento sobre algo templado.
+   **No usar fuentes de calor fuertes.**
+3. Volver a leer a los 60–90 segundos.
+
+**El canal que sube primero y con más pendiente es el sensor de ese extremo.**
+
+| Resultado | Interpretación |
+|---|---|
+| Sube **BAJO** | El mapeo está correcto. No tocar nada. |
+| Sube **MEDIO** | Están cruzados. Ver abajo. |
+
+Repetir calentando el **extremo superior** como control: debería subir ALTO.
+
+### Si están cruzados
+
+Cambiar una línea en `config.h`:
+
+```c
+#define SWAP_MEDIO_BAJO   1
+```
+
+Recompilar y reflashear. No toca nada más: los buses, las direcciones y el
+resto del firmware quedan igual.
+
+---
+
 ## Identidad por unidad (varias sondas)
 
 Cada sonda lleva su propio `device_id`. **No hay que editar el código** para

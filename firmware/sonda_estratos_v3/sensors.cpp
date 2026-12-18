@@ -385,12 +385,24 @@ SensorReading SensorManager::readAll() {
 
     bool ok = true;
 
+    // Asignacion estrato -> (bus, direccion). Ver SWAP_MEDIO_BAJO en
+    // config.h: si la verificacion fisica muestra MEDIO y BAJO
+    // cruzados, alcanza con cambiar esa definicion a 1.
+#if SWAP_MEDIO_BAJO
+    ok &= _readSHT31(Wire,  ADDR_SHT31_ALTO,  "ALTO",
+                     r.temp[ESTRATO_ALTO], r.hum[ESTRATO_ALTO]);
+    ok &= _readSHT31(Wire1, ADDR_SHT31_MEDIO, "BAJO",
+                     r.temp[ESTRATO_BAJO], r.hum[ESTRATO_BAJO]);
+    ok &= _readSHT31(Wire,  ADDR_SHT31_BAJO,  "MEDIO",
+                     r.temp[ESTRATO_MEDIO], r.hum[ESTRATO_MEDIO]);
+#else
     ok &= _readSHT31(Wire,  ADDR_SHT31_ALTO,  "ALTO",
                      r.temp[ESTRATO_ALTO], r.hum[ESTRATO_ALTO]);
     ok &= _readSHT31(Wire1, ADDR_SHT31_MEDIO, "MEDIO",
                      r.temp[ESTRATO_MEDIO], r.hum[ESTRATO_MEDIO]);
     ok &= _readSHT31(Wire,  ADDR_SHT31_BAJO,  "BAJO",
                      r.temp[ESTRATO_BAJO], r.hum[ESTRATO_BAJO]);
+#endif
 
     // La luz es independiente: si falla, no invalida la lectura térmica
     if (!_readTSL2561(r)) {

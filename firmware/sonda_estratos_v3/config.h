@@ -7,7 +7,36 @@
 //  Todo lo demás (WiFi, API, intervalos, calibración) se
 //  configura en caliente desde el portal cautivo y se guarda
 //  en NVS. Ver settings.h
+//
+//  ATENCION: las unidades NO estan cableadas todas igual.
+//  Los pines de pantalla varian entre sondas. Cada unidad
+//  puede sobreescribir cualquier valor de este archivo desde
+//  identidad.h, que se incluye primero a proposito.
 // ============================================================
+
+
+// ------------------------------------------------------------
+//  Identidad de la unidad
+//
+//  Cada sonda lleva su propio identidad.h junto al sketch:
+//
+//      #pragma once
+//      #define DEFAULT_DEVICE_ID   "estratos_02"
+//      #define TFT_DC    15
+//      #define TFT_RST    4
+//
+//  Si ese archivo existe, sus valores mandan sobre los de este.
+//  Un solo codigo para todas las unidades, una configuracion
+//  por archivo. Ver README.
+//
+//  Se incluye AL PRINCIPIO a proposito: para que pueda
+//  sobreescribir los pines de mas abajo, tiene que ir antes.
+// ------------------------------------------------------------
+#if defined(__has_include)
+#  if __has_include("identidad.h")
+#    include "identidad.h"
+#  endif
+#endif
 
 
 // ------------------------------------------------------------
@@ -24,6 +53,24 @@
 #define I2C0_SCL         22
 #define ADDR_SHT31_ALTO  0x44    // ADDR pin -> GND
 #define ADDR_SHT31_BAJO  0x45    // ADDR pin -> VDD
+
+
+// ------------------------------------------------------------
+//  Mapeo estrato -> sensor  (VERIFICAR EN CADA UNIDAD)
+//
+//  El cableado de buses y direcciones se comprueba solo con el
+//  autotest (comando `t`): si los cuatro sensores responden donde
+//  corresponde, los pines estan bien.
+//
+//  Lo que NO se puede comprobar electricamente es cual sensor
+//  fisico es el ALTO, cual el MEDIO y cual el BAJO: depende de
+//  como se armara cada unidad.
+//
+//  Si al verificar se detecta que MEDIO y BAJO estan cruzados
+//  (ver README, "Como verificar el mapeo de estratos"), cambiar
+//  esto a 1 y volver a compilar. No toca nada mas.
+// ------------------------------------------------------------
+#define SWAP_MEDIO_BAJO   0
 #define I2C0_FREQ_HZ     100000  // 100 kHz: cables largos => estable
 
 
@@ -40,14 +87,31 @@
 // ------------------------------------------------------------
 //  Bus SPI — Pantalla ST7789 240x240
 //  (deben coincidir con User_Setup.h de TFT_eSPI)
+//
+//  VALORES POR DEFECTO: los de la sonda 1. Otras unidades pueden
+//  usar otros pines y los sobreescriben desde identidad.h.
 // ------------------------------------------------------------
+#ifndef TFT_SCLK
 #define TFT_SCLK   18
+#endif
+#ifndef TFT_MOSI
 #define TFT_MOSI   23
+#endif
+#ifndef TFT_MISO
 #define TFT_MISO   19
+#endif
+#ifndef TFT_CS
 #define TFT_CS      5
+#endif
+#ifndef TFT_DC
 #define TFT_DC     16
+#endif
+#ifndef TFT_RST
 #define TFT_RST    17
+#endif
+#ifndef TFT_BL
 #define TFT_BL     13    // Backlight — HIGH = encendido
+#endif
 
 
 // ------------------------------------------------------------
@@ -135,25 +199,10 @@
 
 
 // ------------------------------------------------------------
-//  Identidad de la unidad
+//  Valores por defecto de identidad
 //
-//  Cada sonda lleva su propio device_id. En lugar de editar este
-//  archivo por unidad (y arriesgarse a dejar un ID mal puesto),
-//  se crea un archivo identidad.h junto al sketch con:
-//
-//      #pragma once
-//      #define DEFAULT_DEVICE_ID "estratos_02"
-//
-//  Si ese archivo existe, su valor manda sobre el de abajo.
-//  Un solo codigo para todas las unidades, una identidad por
-//  archivo. Ver README.
+//  Solo se usan si identidad.h no los define. Ver arriba.
 // ------------------------------------------------------------
-#if defined(__has_include)
-#  if __has_include("identidad.h")
-#    include "identidad.h"
-#  endif
-#endif
-
 #ifndef DEFAULT_DEVICE_ID
 #define DEFAULT_DEVICE_ID     "estratos_01"
 #endif
