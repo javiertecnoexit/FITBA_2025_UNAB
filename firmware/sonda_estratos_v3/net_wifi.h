@@ -15,12 +15,19 @@
 
 class NetWifi {
 public:
+    // Se llama mientras se espera la conexion, cada medio segundo.
+    // Permite actualizar la pantalla y sondear el boton BOOT sin que
+    // la sonda parezca congelada. Si devuelve false se cancela el
+    // intento (por ejemplo, porque se pidio abrir el portal).
+    typedef bool (*ConnectTick)(uint8_t attempt, uint8_t maxAttempts,
+                                uint32_t elapsedMs);
+
     // Configura el SSID/clave. No conecta todavía.
     void begin(const Settings &s);
 
     // Intenta conectar con reintentos y backoff.
     // Retorna true si quedó conectada.
-    bool connect();
+    bool connect(ConnectTick tick = nullptr);
 
     // Reconecta solo si se perdió la conexión.
     bool ensureConnected();

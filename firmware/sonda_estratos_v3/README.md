@@ -212,6 +212,56 @@ resto del firmware quedan igual.
 
 ---
 
+## Recuperación en campo
+
+Si la sonda parece colgada, **primero probar esto antes de desmontar nada**:
+
+| Síntoma | Qué hacer |
+|---|---|
+| Pantalla congelada tras guardar la WiFi | Esperar hasta **2 minutos**: puede estar probando la red. Mirar si dice `CONECTANDO`. |
+| Sigue sin nada | **Encender y mantener BOOT 4 segundos** → se abre el portal |
+| Sigue sin nada | Cortar la luz y volver a ponerla, y repetir el paso anterior |
+| Sigue sin nada | Conectar al USB y mirar el monitor serie (tabla de abajo) |
+
+### Las tres protecciones que trae el firmware
+
+1. **Ventana de arranque (4 s).** Justo al encender, la sonda muestra un aviso
+   y espera. Si se mantiene BOOT en esos 4 segundos, se abre el portal **antes**
+   de intentar conectar a WiFi. Es lo único que permite recuperar el equipo si
+   las credenciales guardadas hacen fallar la conexión.
+
+2. **Cancelación durante la conexión.** Mientras prueba la red se ve
+   `CONECTANDO`, el intento y el tiempo transcurrido. Mantener BOOT en ese
+   momento cancela la conexión y abre el portal.
+
+3. **Modo seguro.** Si la sonda arranca **3 veces seguidas sin lograr WiFi**,
+   deja de insistir y abre el portal sola. Sin esto, una clave mal tecleada deja
+   al equipo chocando contra la misma pared en cada arranque — y eso se ve
+   exactamente como un cuelgue que el corte de luz no arregla.
+
+### Diagnóstico por monitor serie
+
+```bash
+python herramientas\escuchar_serie.py COM6 30
+```
+
+| Qué se ve | Qué significa |
+|---|---|
+| Nada, pero `esptool` conecta | El chip está en **modo descarga**: GPIO0 a masa |
+| `rst:0x5` (BROWNOUT) repetido | **Alimentación débil** al transmitir WiFi |
+| `rst:0x7` / `rst:0x8` o backtrace de panic | Crash loop, probablemente en `WiFi.begin()` |
+| `[BOOT] Ventana de configuracion...` | Está bien. Mantener BOOT en esos 4 s |
+| `[BOOT] 3 arranques seguidos sin WiFi. Modo seguro.` | Se abrió solo para que lo revises |
+| `[WIFI] Intento 1/3 ...` y después avanza | Solo tarda, no está colgado |
+
+> **El brownout es la causa clásica de "se colgó en campo y el corte de luz no lo
+> arregla".** El WiFi pica ~350 mA al transmitir. En laboratorio, con cable corto y
+> buena fuente, anda siempre. En campo, con un cable largo o una fuente justa, la
+> tensión cae y el chip se resetea solo en bucle. La causa es la instalación, no
+> el firmware.
+
+---
+
 ## Identidad por unidad (varias sondas)
 
 Cada sonda lleva su propio `device_id`. **No hay que editar el código** para

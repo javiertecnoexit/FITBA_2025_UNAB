@@ -206,6 +206,79 @@ void DisplayUI::showDiagnostics(const Diag &d, const String &ip, int32_t rssi) {
 
 
 // ------------------------------------------------------------
+//  Conexion a WiFi en curso
+// ------------------------------------------------------------
+void DisplayUI::showConnecting(const String &ssid, uint8_t attempt,
+                               uint8_t maxAttempts, uint32_t elapsedS) {
+    if (!_enabled) return;
+    watchdog_kick();
+
+    s_tft.fillScreen(COLOR_BLACK);
+    _header("CONECTANDO", String(attempt) + "/" + String(maxAttempts));
+
+    s_tft.setTextDatum(MC_DATUM);
+    s_tft.setTextColor(COLOR_LIGHTGRAY, COLOR_BLACK);
+    s_tft.drawString("Conectando a la red", SCREEN_WIDTH / 2, 66, 2);
+
+    s_tft.setTextColor(COLOR_WHITE, COLOR_BLACK);
+    s_tft.drawString(ssid, SCREEN_WIDTH / 2, 96, 4);
+
+    // Barra de avance: los puntos avanzan para que se vea actividad
+    s_tft.setTextColor(COLOR_CYAN, COLOR_BLACK);
+    String dots;
+    uint8_t n = (uint8_t)((elapsedS / 2) % 4);
+    for (uint8_t i = 0; i < n; i++) dots += ".";
+    s_tft.drawString(dots, SCREEN_WIDTH / 2, 138, 4);
+
+    s_tft.setTextColor(COLOR_DARKGRAY, COLOR_BLACK);
+    s_tft.drawString("Intento " + String(attempt) + " de " + String(maxAttempts),
+                     SCREEN_WIDTH / 2, 172, 2);
+    s_tft.drawString("Espera maxima: " + String(elapsedS) + " s",
+                     SCREEN_WIDTH / 2, 192, 2);
+
+    _footer("BOOT 3s: abrir configuracion");
+}
+
+
+// ------------------------------------------------------------
+//  Ventana de arranque
+// ------------------------------------------------------------
+void DisplayUI::showBootWindow(uint32_t remainingMs, const String &deviceId,
+                               bool fullDraw) {
+    if (!_enabled) return;
+    watchdog_kick();
+
+    if (fullDraw) {
+        s_tft.fillScreen(COLOR_BLACK);
+
+        s_tft.setTextDatum(MC_DATUM);
+        s_tft.setTextColor(COLOR_CYAN, COLOR_BLACK);
+        s_tft.drawString("SONDA", SCREEN_WIDTH / 2, 56, 6);
+        s_tft.setTextColor(COLOR_LIGHTGRAY, COLOR_BLACK);
+        s_tft.drawString("3 ESTRATOS", SCREEN_WIDTH / 2, 92, 2);
+        s_tft.drawString(deviceId, SCREEN_WIDTH / 2, 118, 2);
+
+        s_tft.setTextColor(COLOR_YELLOW, COLOR_BLACK);
+        s_tft.drawString("Mantener BOOT para configurar", SCREEN_WIDTH / 2, 156, 2);
+
+        s_tft.drawRect(30, 198, SCREEN_WIDTH - 60, 12, COLOR_DARKGRAY);
+    }
+
+    // Solo la zona que cambia: contador y barra
+    s_tft.fillRect(31, 199, SCREEN_WIDTH - 62, 10, COLOR_BLACK);
+    uint8_t secs = (uint8_t)((remainingMs + 999) / 1000);
+    int barW = SCREEN_WIDTH - 62;
+    int filled = (int)((int64_t)barW * remainingMs / BOOT_WINDOW_MS);
+    if (filled > 0) s_tft.fillRect(31, 199, filled, 10, COLOR_CYAN);
+
+    s_tft.fillRect(90, 172, 60, 18, COLOR_BLACK);
+    s_tft.setTextDatum(MC_DATUM);
+    s_tft.setTextColor(COLOR_DARKGRAY, COLOR_BLACK);
+    s_tft.drawString(String(secs) + " s", SCREEN_WIDTH / 2, 182, 2);
+}
+
+
+// ------------------------------------------------------------
 //  Portal abierto
 //
 //  Muestra DOS cosas a la vez, a proposito:

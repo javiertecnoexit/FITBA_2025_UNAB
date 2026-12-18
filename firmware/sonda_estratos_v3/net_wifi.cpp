@@ -48,7 +48,7 @@ String NetWifi::ssid() const {
 //  luz, la sonda vuelve a encender ANTES que el router. Un solo
 //  intento corto la dejaría sin datos hasta el próximo ciclo.
 // ------------------------------------------------------------
-bool NetWifi::connect() {
+bool NetWifi::connect(ConnectTick tick) {
     if (_ssid.length() == 0) {
         Serial.println("[WIFI] Sin SSID configurado. No se puede conectar.");
         return false;
@@ -56,6 +56,8 @@ bool NetWifi::connect() {
 
     // Esperas progresivas entre intentos (en segundos)
     static const uint8_t BACKOFF_S[] = { 0, 5, 15, 30 };
+
+    uint32_t startedAt = millis();
 
     for (uint8_t attempt = 1; attempt <= WIFI_MAX_ATTEMPTS; attempt++) {
         watchdog_kick();
@@ -66,11 +68,16 @@ bool NetWifi::connect() {
                           wait, attempt, WIFI_MAX_ATTEMPTS);
             for (uint8_t t = 0; t < wait; t++) {
                 watchdog_kick();
+                if (tick && !tick(attempt, WIFI_MAX_ATTEMPTS,
+                                  millis() - startedAt)) {
+                    Serial.println("[WIFI] Conexion cancelada por el usuario.");
+                    return false;
+                }
                 delay(1000);
             }
         }
 
-        Serial.printf("[WIFI] Intento %u/%u — SSID: %s\n",
+        Serial.printf("[WIFI] Intento %u/%u - SSID: %s\n",
                       attempt, WIFI_MAX_ATTEMPTS, _ssid.c_str());
 
         WiFi.disconnect(true);
@@ -87,6 +94,11 @@ bool NetWifi::connect() {
                               WiFi.localIP().toString().c_str(), WiFi.RSSI());
                 _wasConnected = true;
                 return true;
+            }
+            if (tick && !tick(attempt, WIFI_MAX_ATTEMPTS,
+                              millis() - startedAt)) {
+                Serial.println("[WIFI] Conexion cancelada por el usuario.");
+                return false;
             }
             delay(250);
         }

@@ -57,6 +57,9 @@ void handleError(const char* msg);
 void printHelp();
 void printReading(const SensorReading &r);
 void printDiagReport();
+bool bootPressed();
+bool runBootWindow();
+bool onConnectTick(uint8_t attempt, uint8_t maxAttempts, uint32_t elapsedMs);
 
 
 // ------------------------------------------------------------
@@ -121,6 +124,10 @@ struct Button {
 
 Button btn;
 
+// El boton BOOT pidio abrir el portal mientras se intentaba conectar.
+// Se usa para distinguir "cancelado por el usuario" de "fallo de red".
+bool portalRequested = false;
+
 
 // ============================================================
 //  SETUP
@@ -168,6 +175,34 @@ void setup() {
                              settings.luxScale);
     watchdog_kick();
 
+    // ------------------------------------------------------------
+    //  Ventana de arranque
+    //
+    //  Permite abrir el portal ANTES de intentar conectar a WiFi.
+    //  Es lo unico que permite recuperar la sonda si las
+    //  credenciales guardadas hacen fallar la conexion: en ese caso
+    //  el equipo se reinicia una y otra vez y nunca llega al loop,
+    //  donde se sondea el boton.
+    // ------------------------------------------------------------
+    bool abrirPortal = runBootWindow();
+
+    // ------------------------------------------------------------
+    //  Modo seguro
+    //
+    //  Si la sonda arranca varias veces seguidas sin lograr WiFi,
+    //  deja de insistir y abre el portal sola. Sin esto, una clave
+    //  mal tecleada deja al equipo chocando contra la misma pared en
+    //  cada arranque y se ve exactamente como un cuelgue que el corte
+    //  de luz no arregla.
+    // ------------------------------------------------------------
+    if (!abrirPortal && store.isConfigured(settings) &&
+        counters.noWifiBoots >= SAFE_MODE_NO_WIFI_BOOTS) {
+        Serial.printf("[BOOT] %lu arranques seguidos sin WiFi. Modo seguro.\n",
+                      (unsigned long)counters.noWifiBoots);
+        Serial.println("[BOOT] Abriendo portal para revisar la configuracion.");
+        abrirPortal = true;
+    }
+
     // --- Red ---
     //
     // OJO: no se llama a net.begin() si vamos a abrir el portal.
@@ -175,13 +210,33 @@ void setup() {
     // el stack de radio) y portal.begin() lo cambia a modo AP.
     // Ese cambio de modo con el driver ya corriendo es justo donde
     // la sonda se colgaba.
-    if (!store.isConfigured(settings)) {
-        Serial.println("[BOOT] Sin SSID configurado. Abriendo portal.");
+    if (abrirPortal || !store.isConfigured(settings)) {
+        if (!store.isConfigured(settings)) {
+            Serial.println("[BOOT] Sin SSID configurado. Abriendo portal.");
+        }
         Serial.println("[BOOT] La sonda sigue midiendo con el portal abierto.");
         openPortal();
     } else {
         net.begin(settings);
-        net.connect();
+        bool ok = net.connect(onConnectTick);
+
+        if (portalRequested) {
+            Serial.println("[BOOT] Conexion cancelada para abrir el portal.");
+            openPortal();
+        } else {
+            // Registrar el resultado para el modo seguro. Solo se
+            // cuenta cuando realmente se intento conectar.
+            counters.noWifiBoots = ok ? 0 : counters.noWifiBoots + 1;
+            store.saveCounters(counters);
+
+            if (ok) {
+                Serial.println("[BOOT] WiFi conectado. Arranques sin WiFi: 0");
+            } else {
+                Serial.printf("[BOOT] Sin WiFi. Arranques sin WiFi seguidos: %lu/%u\n",
+                              (unsigned long)counters.noWifiBoots,
+                              (unsigned)SAFE_MODE_NO_WIFI_BOOTS);
+            }
+        }
     }
 
     // El primer ciclo corre SIEMPRE, haya o no WiFi y este o no el
@@ -360,6 +415,62 @@ void handleButton(unsigned long now) {
 
 
 // ============================================================
+//  Ventana de arranque y aviso durante la conexion
+// ============================================================
+bool bootPressed() {
+    return (BTN_ACTIVE_LOW) ? (digitalRead(BTN_BOOT) == LOW)
+                            : (digitalRead(BTN_BOOT) == HIGH);
+}
+
+
+// Devuelve true si el usuario pidio abrir el portal.
+bool runBootWindow() {
+    Serial.printf("[BOOT] Ventana de configuracion: %u s. "
+                  "Mantener BOOT para abrir el portal.\n",
+                  (unsigned)(BOOT_WINDOW_MS / 1000));
+
+    unsigned long start    = millis();
+    unsigned long lastDraw = 0;
+    bool fullDraw = true;
+
+    while (millis() - start < BOOT_WINDOW_MS) {
+        watchdog_kick();
+
+        if (bootPressed()) {
+            Serial.println("[BOOT] Boton BOOT detectado. Abriendo portal.");
+            return true;
+        }
+
+        unsigned long now = millis();
+        if (now - lastDraw >= 150) {
+            lastDraw = now;
+            display.showBootWindow(BOOT_WINDOW_MS - (now - start),
+                                   settings.deviceId, fullDraw);
+            fullDraw = false;
+        }
+        delay(20);
+    }
+    return false;
+}
+
+
+// Se llama mientras se espera a WiFi. Muestra avance y sondea el
+// boton. Devuelve false para cancelar la conexion.
+bool onConnectTick(uint8_t attempt, uint8_t maxAttempts, uint32_t elapsedMs) {
+    watchdog_kick();
+
+    display.showConnecting(net.ssid(), attempt, maxAttempts,
+                           elapsedMs / 1000UL);
+
+    if (bootPressed()) {
+        portalRequested = true;
+        return false;
+    }
+    return true;
+}
+
+
+// ============================================================
 //  Portal de configuración
 // ============================================================
 void openPortal() {
@@ -376,6 +487,11 @@ void handlePortalResult() {
         settings = portal.result();
         store.save(settings);
         Serial.println("[PORTAL] Configuracion guardada. Reiniciando...");
+
+        // Esperar antes de cortar el socket: si no, la respuesta HTTP
+        // no llega al navegador y parece que se hubiera colgado.
+        delay(1500);
+
         portal.stop();
         delay(300);
         ESP.restart();
@@ -384,6 +500,7 @@ void handlePortalResult() {
     if (portal.wantsFactoryReset()) {
         Serial.println("[PORTAL] Restaurando valores de fabrica...");
         store.factoryReset();
+        delay(1500);
         portal.stop();
         delay(300);
         ESP.restart();
@@ -391,6 +508,7 @@ void handlePortalResult() {
 
     if (portal.wantsReboot()) {
         Serial.println("[PORTAL] Reiniciando por pedido del usuario...");
+        delay(1500);
         portal.stop();
         delay(300);
         ESP.restart();

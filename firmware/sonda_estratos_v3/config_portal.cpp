@@ -410,21 +410,91 @@ void ConfigPortal::_handleStatus() {
 }
 
 
+// ------------------------------------------------------------
+//  Sanitizado de las entradas del formulario
+//
+//  Ninguna entrada puede ser ilimitada. Dos razones concretas:
+//
+//    · Un campo enorme agota el heap, que ya esta comprometido
+//      con el punto de acceso activo.
+//    · Un SSID largo deja el portal INUTILIZABLE para siempre:
+//      WiFi.softAP() falla con mas de 32 caracteres y ya no hay
+//      forma de volver a configurar la sonda sin cable.
+//
+//  Se recortan los espacios de los extremos y se aplica un tope.
+// ------------------------------------------------------------
+static String clampArg(WebServer &srv, const char* name, size_t maxLen) {
+    String v = srv.arg(name);
+    v.trim();
+    if (v.length() > maxLen) v = v.substring(0, maxLen);
+    return v;
+}
+
+
+// Solo letras, numeros, guion y guion bajo. Sirve para el
+// device_id, que ademas viaja al SSID del portal y al JSON.
+static bool deviceIdValido(const String &v) {
+    if (v.length() == 0 || v.length() > MAX_LEN_DEVICE_ID) return false;
+    for (unsigned i = 0; i < v.length(); i++) {
+        char c = v[i];
+        bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '-';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+
 void ConfigPortal::_handleSave() {
     Settings s = _result;
+    String avisos;
 
-    if (_server.hasArg("ssid"))     s.wifiSsid  = _server.arg("ssid");
-    if (_server.hasArg("pass"))     s.wifiPass  = _server.arg("pass");
-    if (_server.hasArg("devid"))    s.deviceId  = _server.arg("devid");
-    if (_server.hasArg("url"))      s.apiUrl    = _server.arg("url");
-    if (_server.hasArg("key"))      s.apiKey    = _server.arg("key");
+    if (_server.hasArg("ssid")) {
+        s.wifiSsid = clampArg(_server, "ssid", MAX_LEN_SSID);
+        if (s.wifiSsid.length() == 0) {
+            avisos += "SSID vacio. Se conserva el anterior. ";
+            s.wifiSsid = _result.wifiSsid;
+        }
+    }
+
+    if (_server.hasArg("pass")) {
+        s.wifiPass = clampArg(_server, "pass", MAX_LEN_PASS);
+        // WPA2 exige 8..63 caracteres. 0 significa red abierta.
+        size_t n = s.wifiPass.length();
+        if (n > 0 && n < MIN_LEN_PASS) {
+            avisos += "Contrasena muy corta (minimo 8). Se conserva la anterior. ";
+            s.wifiPass = _result.wifiPass;
+        }
+    }
+
+    if (_server.hasArg("devid")) {
+        String d = clampArg(_server, "devid", MAX_LEN_DEVICE_ID);
+        if (deviceIdValido(d)) {
+            s.deviceId = d;
+        } else {
+            avisos += "ID invalido: solo letras, numeros, guion y guion bajo, "
+                      "maximo " + String(MAX_LEN_DEVICE_ID) + " caracteres. "
+                      "Se conserva el anterior. ";
+        }
+    }
+
+    if (_server.hasArg("url")) {
+        s.apiUrl = clampArg(_server, "url", MAX_LEN_URL);
+        if (s.apiUrl.length() > 0 && !s.apiUrl.startsWith("http")) {
+            avisos += "La URL debe empezar con http:// o https://. Se conserva la anterior. ";
+            s.apiUrl = _result.apiUrl;
+        }
+    }
+
+    if (_server.hasArg("key"))  s.apiKey = clampArg(_server, "key", MAX_LEN_KEY);
+
     if (_server.hasArg("interval")) s.intervalS = _server.arg("interval").toInt();
     if (_server.hasArg("gain"))     s.tslGain        = (uint8_t)_server.arg("gain").toInt();
     if (_server.hasArg("integ"))    s.tslIntegration = (uint8_t)_server.arg("integ").toInt();
     if (_server.hasArg("luxscale")) s.luxScale  = _server.arg("luxscale").toFloat();
     if (_server.hasArg("disp"))     s.displayEnabled = (_server.arg("disp").toInt() == 1);
 
-    // Sanidad basica en el servidor
+    // Sanidad numerica
     if (s.deviceId.length() == 0)  s.deviceId = DEFAULT_DEVICE_ID;
     if (s.intervalS < 10)          s.intervalS = 10;
     if (s.intervalS > 86400)       s.intervalS = 86400;
@@ -435,8 +505,13 @@ void ConfigPortal::_handleSave() {
     _result = s;
     _saved  = true;
 
-    String b = "<h1>Guardado</h1><div class=\"card\">La configuracion se aplico. "
-               "La sonda se reiniciara para conectar a la nueva red.</div>";
+    String b = "<h1>Guardado</h1>";
+    if (avisos.length() > 0) {
+        b += "<div class=\"card\" style=\"border-left:4px solid #ca8a04\">";
+        b += "<b>Atencion:</b> " + avisos + "</div>";
+    }
+    b += "<div class=\"card\">La configuracion se aplico. "
+         "La sonda se reiniciara para conectar a la nueva red.</div>";
     b += "<a class=\"b g\" href=\"/\">Volver</a>";
     _server.send(200, "text/html", _htmlPage("Guardado", b));
 }

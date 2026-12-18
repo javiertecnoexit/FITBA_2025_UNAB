@@ -140,6 +140,44 @@
 // vuelve a la pantalla de lecturas sin dejar de medir.
 #define PORTAL_AUTO_CLOSE_MS  1200000UL   // 20 minutos
 
+// ------------------------------------------------------------
+//  Ventana de arranque
+//
+//  Justo despues de encender, la sonda espera unos segundos antes
+//  de intentar conectar a WiFi y muestra un aviso. Si se mantiene
+//  BOOT en esa ventana, se abre el portal de configuracion.
+//
+//  Es ESSENTIAL para recuperar la sonda en campo: si las
+//  credenciales guardadas hacen fallar la conexion, esto es lo
+//  unico que permite entrar a configurar sin cable.
+// ------------------------------------------------------------
+#define BOOT_WINDOW_MS        4000    // ventana para abrir el portal
+
+// ------------------------------------------------------------
+//  Modo seguro
+//
+//  Si la sonda arranca varias veces seguidas sin lograr conectar a
+//  WiFi, deja de insistir y abre el portal sola. Sin esto, una
+//  credencial mal cargada deja al equipo chocando contra la misma
+//  pared en cada arranque, y se ve exactamente como un cuelgue que
+//  el corte de luz no arregla.
+// ------------------------------------------------------------
+#define SAFE_MODE_NO_WIFI_BOOTS   3   // arranques fallidos seguidos
+
+// ------------------------------------------------------------
+//  Límites de las entradas del portal
+//
+//  Ninguna entrada del formulario puede ser ilimitada: un campo
+//  enorme agota el heap con el AP activo, y un SSID largo deja el
+//  portal inutilizable para siempre (softAP falla con > 32).
+// ------------------------------------------------------------
+#define MAX_LEN_SSID          32    // limite real del protocolo WiFi
+#define MIN_LEN_PASS           8    // WPA2: minimo 8
+#define MAX_LEN_PASS          63    // WPA2: maximo 63
+#define MAX_LEN_DEVICE_ID     24    // deja margen para "SONDA-" en el SSID
+#define MAX_LEN_URL          200
+#define MAX_LEN_KEY          128
+
 
 // ------------------------------------------------------------
 //  Watchdog

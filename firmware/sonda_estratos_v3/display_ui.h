@@ -24,6 +24,18 @@ public:
     bool begin(bool enabled);
 
     void showSplash(const String &deviceId, const String &fwVersion);
+
+    // Mientras se prueba la red. Sin esto, el arranque se ve como un
+    // cuelgue: la pantalla queda en el splash hasta dos minutos.
+    void showConnecting(const String &ssid, uint8_t attempt,
+                        uint8_t maxAttempts, uint32_t elapsedS);
+
+    // Ventana de arranque: permite abrir el portal antes de que la
+    // sonda intente conectar, aunque las credenciales esten mal.
+    // `fullDraw` solo es true la primera vez: despues se actualiza
+    // unicamente la barra, para que la pantalla no parpadee.
+    void showBootWindow(uint32_t remainingMs, const String &deviceId,
+                        bool fullDraw);
     void showReading(const SensorReading &r,
                      const Diag &d,
                      bool wifiOk,

@@ -61,6 +61,11 @@ struct Counters {
     uint32_t uploadFail;
     uint32_t readOk;
     uint32_t readFail;
+
+    // Arranques seguidos en los que NO se logro conectar a WiFi.
+    // Si sube demasiado, la sonda entra en modo seguro y abre el
+    // portal sola. Se resetea a 0 en cuanto conecta una vez.
+    uint32_t noWifiBoots;
 };
 
 

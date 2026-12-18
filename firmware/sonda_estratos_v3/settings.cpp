@@ -35,6 +35,7 @@ static const char* K_UPOK   = "upok";
 static const char* K_UPFAIL = "upfail";
 static const char* K_RDOK   = "rdok";
 static const char* K_RDFAIL = "rdfail";
+static const char* K_NOWIFI = "nowifi";
 
 
 // ------------------------------------------------------------
@@ -147,6 +148,7 @@ void SettingsStore::loadCounters(Counters &c) {
     c.uploadFail   = p.getUInt(K_UPFAIL, 0);
     c.readOk       = p.getUInt(K_RDOK,   0);
     c.readFail     = p.getUInt(K_RDFAIL, 0);
+    c.noWifiBoots  = p.getUInt(K_NOWIFI, 0);
     p.end();
 }
 
@@ -166,6 +168,7 @@ void SettingsStore::saveCounters(const Counters &c) {
     p.putUInt(K_UPFAIL, c.uploadFail);
     p.putUInt(K_RDOK,   c.readOk);
     p.putUInt(K_RDFAIL, c.readFail);
+    p.putUInt(K_NOWIFI, c.noWifiBoots);
     p.end();
 }
 

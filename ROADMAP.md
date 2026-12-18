@@ -46,6 +46,27 @@ Se encontraron probando la sonda real, no por revisión de código:
 | Un servidor caído reiniciaba la sonda | `MAX_CONSECUTIVE_ERRORS` contaba también fallos de envío | Solo los fallos de **lectura** disparan reinicio. Un envío fallido se registra y reintenta |
 | `Envio fallido (OK)` | El uploader devolvía su valor inicial cuando ni siquiera se intentaba | Estado explícito `Sin WiFi` |
 
+### Correcciones tras el fallo en campo
+
+La sonda 1 pasó todas las pruebas de laboratorio y en campo **se quedó
+inalcanzable** al cargar la red WiFi: no salía ni con reset ni cortando la
+alimentación. Auditoría del portal sobre ese caso:
+
+| # | Falla encontrada | Riesgo | Estado |
+|---|---|---|---|
+| A | El botón BOOT solo se sondeaba en el `loop()`. Si `net.connect()` fallaba o se colgaba, **el portal era inalcanzable** | Bloqueo permanente | ✅ Ventana de arranque + cancelación durante la conexión |
+| B | Ninguna entrada del formulario tenía límite de longitud | Agotamiento de heap con el AP activo | ✅ Topes y validación WPA |
+| B2 | `device_id` sin límite: un valor largo hace fallar `WiFi.softAP()` y **el portal deja de poder abrirse para siempre** | Bloqueo permanente | ✅ Tope de 24 y charset |
+| C | Sin detección de arranques fallidos: una credencial mala hace que choque contra la misma pared en cada arranque, con el corte de luz sin arreglarlo | Parece un cuelgue persistente | ✅ Modo seguro a los 3 arranques sin WiFi |
+| D | `setup()` se congelaba hasta 110 s sin actualizar la pantalla | Parece un cuelgue | ✅ Pantalla `CONECTANDO` con avance |
+| E | Se reiniciaba antes de que el navegador recibiera la respuesta HTTP | Parece un cuelgue | ✅ Espera antes de cortar el socket |
+| F | `Preferences.putString()` sin verificar el resultado | Configuración que no persiste | ⬜ Pendiente |
+
+> **Nota de diagnóstico:** un cuelgue de firmware no sobrevive a un corte de
+> alimentación. Si el síntoma persiste con la luz cortada y repuesta, es un
+> ciclo de arranque, el chip en modo descarga o un problema de hardware.
+> Ver "Recuperación en campo" en el README del firmware.
+
 ### Comportamiento agregado
 
 - **Pantalla con el portal abierto:** muestra datos de conexión **y** lecturas en vivo
