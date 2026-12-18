@@ -46,6 +46,7 @@ salud de la sonda a distancia (incluida la frecuencia de cortes de luz).
 | [`docs/FRONTEND.md`](docs/FRONTEND.md) | Qué datos necesita el dashboard y qué consultas los resuelven | Desarrollador de frontend |
 | [`docs/SENSORES.md`](docs/SENSORES.md) | Especificación de cada sensor: precisión, rangos, saturación, unidades | Todos |
 | [`docs/UNIDADES.md`](docs/UNIDADES.md) | Registro por sonda física: cableado verificado e `identidad.h` | Firmware / campo |
+| [`docs/CHECKLIST_REVISION.md`](docs/CHECKLIST_REVISION.md) | Checklist de revisión de software, extraído de los problemas reales de este proyecto | **Cualquier proyecto** |
 | [`docs/SEGURIDAD.md`](docs/SEGURIDAD.md) | Hardening obligatorio de la API | Desarrollador de API |
 | [`firmware/sonda_estratos_v3/`](firmware/sonda_estratos_v3/) | Firmware completo del ESP32 (v3.0.0), compilado y verificado en hardware | Firmware |
 | [`ejemplos/`](ejemplos/) | Payloads reales, script de prueba y **simulador de sonda** | Todos |
