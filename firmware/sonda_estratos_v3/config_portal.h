@@ -90,6 +90,10 @@ private:
     void _handleClose();
     void _handleNotFound();
 
+    // Marca actividad del usuario y reinicia el temporizador de cierre
+    // automatico del portal.
+    void _touch();
+
     static String  _escape(const String &s);
     static String  _htmlPage(const String &title, const String &body);
     String         _htmlForm() const;

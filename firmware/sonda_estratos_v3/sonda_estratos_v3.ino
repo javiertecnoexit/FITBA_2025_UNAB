@@ -321,11 +321,21 @@ void runCycle() {
 
     printReading(r);
 
-    // 2. Enviar. Si falla, NO es un error de la sonda: se registra y
-    // se reintenta en el proximo ciclo sin reiniciar el equipo.
+    // 2. Enviar.
+    //
+    // CON EL PORTAL ABIERTO NO SE TOCA LA RED. net.connect() pone el
+    // driver en modo estacion (WiFi.mode(WIFI_STA)) y eso APAGA el
+    // punto de acceso: el usuario se queda sin red justo mientras esta
+    // cargando el formulario, y la pantalla sigue diciendo que el
+    // portal esta abierto. Es un fallo de lo mas confuso.
+    //
+    // La medicion se hace igual: lo unico que se saltea es el envio.
     diag.capture(lastDiag, counters, net.rssi(), net.ip());
 
-    if (!net.ensureConnected()) {
+    if (portal.running()) {
+        lastUploadText = "Portal abierto";
+        Serial.println("[CICLO] Portal abierto: medicion hecha, sin tocar la red.");
+    } else if (!net.ensureConnected()) {
         counters.uploadFail++;
         lastUploadText = "Sin WiFi";
         Serial.println("[CICLO] Sin WiFi: no se puede enviar. La medicion es valida igual.");
@@ -489,8 +499,10 @@ void handlePortalResult() {
         Serial.println("[PORTAL] Configuracion guardada. Reiniciando...");
 
         // Esperar antes de cortar el socket: si no, la respuesta HTTP
-        // no llega al navegador y parece que se hubiera colgado.
-        delay(1500);
+        // no llega al navegador y parece que se hubiera colgado. Con
+        // 1,5 s a veces no alcanzaba y el usuario veia la red caerse
+        // sin saber que se habia guardado.
+        delay(4000);
 
         portal.stop();
         delay(300);

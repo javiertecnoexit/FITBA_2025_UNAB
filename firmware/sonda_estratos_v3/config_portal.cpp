@@ -86,10 +86,19 @@ void ConfigPortal::handle() {
     // Cierre automatico de seguridad: si nadie lo usa, el portal no
     // puede dejar a la sonda atrapada para siempre. El equipo sigue
     // midiendo igual, pero vuelve a la pantalla de lecturas.
+    //
+    // El temporizador se reinicia con cada peticion: alguien que esta
+    // cargando el formulario con calma no debe ser expulsado a mitad.
     if (!_close && (millis() - _startedAt) >= PORTAL_AUTO_CLOSE_MS) {
         Serial.println("[PORTAL] Sin actividad, cierre automatico.");
         _close = true;
     }
+}
+
+
+// Marca actividad del usuario: reinicia el temporizador de cierre.
+void ConfigPortal::_touch() {
+    _startedAt = millis();
 }
 
 
@@ -401,11 +410,13 @@ String ConfigPortal::_htmlStatus() const {
 //  Handlers
 // ------------------------------------------------------------
 void ConfigPortal::_handleRoot() {
+    _touch();
     _server.send(200, "text/html", _htmlPage("Configurar sonda", _htmlForm()));
 }
 
 
 void ConfigPortal::_handleStatus() {
+    _touch();
     _server.send(200, "text/html", _htmlPage("Diagnostico", _htmlStatus()));
 }
 
@@ -446,6 +457,7 @@ static bool deviceIdValido(const String &v) {
 
 
 void ConfigPortal::_handleSave() {
+    _touch();
     Settings s = _result;
     String avisos;
 
@@ -510,8 +522,14 @@ void ConfigPortal::_handleSave() {
         b += "<div class=\"card\" style=\"border-left:4px solid #ca8a04\">";
         b += "<b>Atencion:</b> " + avisos + "</div>";
     }
-    b += "<div class=\"card\">La configuracion se aplico. "
-         "La sonda se reiniciara para conectar a la nueva red.</div>";
+    b += "<div class=\"card\">"
+         "<b>Configuracion guardada.</b><br><br>"
+         "La sonda se reinicia ahora para conectar a la nueva red. "
+         "<b>Esta red temporal se va a desconectar:</b> es lo esperado, "
+         "no es un fallo.<br><br>"
+         "Espera unos segundos y despues conectate de nuevo: a la red que "
+         "acabas de configurar, o a la red de la sonda si algo salio mal."
+         "</div>";
     b += "<a class=\"b g\" href=\"/\">Volver</a>";
     _server.send(200, "text/html", _htmlPage("Guardado", b));
 }
@@ -547,6 +565,7 @@ void ConfigPortal::_handleClose() {
 
 
 void ConfigPortal::_handleNotFound() {
+    _touch();
     // Cualquier URL desconocida redirige al formulario: asi el
     // captive portal del celular se abre siempre.
     _server.sendHeader("Location", String("http://") + _apIp.toString() + "/", true);
