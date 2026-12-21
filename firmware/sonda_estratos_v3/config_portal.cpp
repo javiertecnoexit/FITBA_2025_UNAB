@@ -1,6 +1,7 @@
 #include "config_portal.h"
 #include "config.h"
 #include "watchdog.h"
+#include "net_wifi.h"
 
 #include <WiFi.h>
 
@@ -38,6 +39,10 @@ bool ConfigPortal::begin(const Settings &incoming, const Diag &diag) {
     WiFi.mode(WIFI_OFF);
     delay(100);
     WiFi.mode(WIFI_AP);
+    // Bajar la potencia ANTES de levantar el AP: el encendido del
+    // radio es el momento en el que el pico de consumo tira abajo la
+    // alimentacion y dispara el brownout.
+    wifiApplyTxPower();
 
     // Red abierta a proposito: es una red temporal de servicio,
     // solo existe mientras el portal esta abierto.
@@ -45,6 +50,11 @@ bool ConfigPortal::begin(const Settings &incoming, const Diag &diag) {
         Serial.println("[PORTAL] No se pudo crear el AP.");
         return false;
     }
+
+    // Reaplicar la potencia: el driver recien queda operativo despues
+    // de levantar el AP, y antes devuelve error al fijarla. Bajarla
+    // reduce el pico de consumo y da margen con fuentes justas.
+    wifiApplyTxPower();
 
     _apIp = WiFi.softAPIP();
 
@@ -522,6 +532,22 @@ void ConfigPortal::_handleSave() {
         b += "<div class=\"card\" style=\"border-left:4px solid #ca8a04\">";
         b += "<b>Atencion:</b> " + avisos + "</div>";
     }
+    // Resumen de lo guardado.
+    //
+    // Un error de tecleo en la clave WiFi es la causa mas comun de que
+    // la sonda no conecte en campo. Mostrar la cantidad de caracteres
+    // permite comparar con la clave conocida y detectarlo aca, no en
+    // el sitio.
+    b += "<div class=\"card\" style=\"border-left:4px solid #38bdf8\">";
+    b += "<b>Resumen de lo guardado</b><br><br>";
+    b += "Red: <b>" + _escape(s.wifiSsid) + "</b><br>";
+    b += "Clave: <b>" + String(s.wifiPass.length()) + " caracteres</b>";
+    if (s.wifiPass.length() == 0) b += " (red abierta)";
+    b += "<br>";
+    b += "ID del dispositivo: <b>" + _escape(s.deviceId) + "</b><br>";
+    b += "Lectura cada <b>" + String(s.intervalS) + " s</b>";
+    b += "</div>";
+
     b += "<div class=\"card\">"
          "<b>Configuracion guardada.</b><br><br>"
          "La sonda se reinicia ahora para conectar a la nueva red. "

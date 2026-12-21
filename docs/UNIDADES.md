@@ -25,12 +25,47 @@ es confuso.
 
 | | |
 |---|---|
-| **Estado** | ✅ Verificada |
-| **device_id** | `estratos_01` |
+| **Estado** | ✅ Verificada — **reemplazada por placa nueva** |
+| **Causa del fallo original** | ✅ **RESUELTA: alimentación insuficiente** |
+| **device_id** | `estratos_01` (se conserva la serie de datos) |
 | **Firmware** | v3.0.0 (Arduino) |
-| **Chip** | ESP32-D0WD-V3, flash 4 MB |
-| **MAC** | `54:43:b2:d1:d9:98` |
-| **Puente USB** | CH9102, serie `5698005634` |
+| **Placa actual** | ESP32-D0WD-V3 rev **3.1**, flash 4 MB |
+| **MAC** | `20:50:0d:ce:64:a8` |
+| **Puente USB** | **CH340** (COM9) |
+| **Backup de la placa nueva** | `backups/sonda_1_reemplazo_flash_backup.bin` (SHA256 `1E5C963F…E95A49`) |
+
+### 🔴 Lo que causó el fallo en campo — y qué NO era
+
+La sonda original quedó inalcanzable al configurar la WiFi en campo: se colgaba y
+no salía ni con reset ni cortando la alimentación. Se reprodujo en banco con la
+placa de reemplazo:
+
+```
+[BOOT] Sin SSID configurado. Abriendo portal.
+[BOOT] La sonda sigue midiendo con el portal abierto.
+rst:0x3 (SW_RESET)  →  Motivo: BROWNOUT
+Arranques: 84 → 85 → 86 → 87 → 88  en 80 segundos
+```
+
+**Moría exactamente en `WiFi.softAP()`**, justo cuando el radio arranca. Todo lo
+anterior —serie, NVS, pantalla, sensores, ventana de arranque— funcionaba.
+
+| Hipótesis | Resultado |
+|---|---|
+| Firmware colgado | ❌ Descartado: hay reset real con motivo registrado |
+| Credenciales corruptas | ❌ No había WiFi configurado |
+| Pines mal asignados | ❌ Verificados contra la unidad original |
+| GPIO0 a masa | ❌ Arrancaba y corría hasta el WiFi |
+| Potencia de transmisión WiFi | ❌ Probado a 8 dBm: no cambió nada |
+| **Alimentación insuficiente** | ✅ **Confirmada** |
+
+**Lo que la resolvió:** cambiar el cable USB y usar una base con alimentación
+externa. **Mismo firmware**, cero brownouts.
+
+> **Lección:** un cuelgue que sobrevive a un corte de alimentación no es un
+> cuelgue de firmware. Y el WiFi del ESP32 pica ~350 mA al transmitir: con cable
+> fino o fuente justa, la tensión se desploma justo en ese momento y el equipo
+> entra en bucle de brownout. Se ve exactamente como un equipo muerto.
 
 ### Cableado verificado
 
@@ -45,10 +80,10 @@ es confuso.
 | ST7789 SCLK / MOSI / MISO | 18 / 23 / 19 | ✅ |
 | ST7789 **CS / DC / RST** | **5 / 16 / 17** | ✅ |
 | Backlight (BL) | 13 | ✅ |
-| Botón BOOT (configuración) | 0 | ✅ |
 
-**Mapeo de estratos:** sin verificar con prueba de calor. Asumido según el
-diagrama más nuevo.
+**Mapeo de estratos:** verificado por prueba de calor sobre la unidad original:
+calentando el extremo inferior solo respondió `BAJO` (+10,8 °C).
+`SWAP_MEDIO_BAJO 0`.
 
 ---
 

@@ -13,6 +13,13 @@
 // ============================================================
 
 
+// Aplica la potencia de transmisión WiFi configurada en config.h.
+// Llamar cada vez que se cambie el modo del radio: el cambio de modo
+// puede dejar la potencia en su valor máximo, que es el que dispara
+// el brownout.
+void wifiApplyTxPower();
+
+
 class NetWifi {
 public:
     // Se llama mientras se espera la conexion, cada medio segundo.

@@ -10,6 +10,35 @@
 // ============================================================
 
 
+// ------------------------------------------------------------
+//  wifiApplyTxPower()
+//
+//  El pico de consumo del ESP32 ocurre al transmitir. Bajar la
+//  potencia es la mitigacion de firmware mas efectiva contra el
+//  brownout: reduce el pico sin tocar la alimentacion.
+// ------------------------------------------------------------
+void wifiApplyTxPower() {
+    wifi_power_t p;
+
+    if      (WIFI_TX_POWER_DBM <= 2)  p = WIFI_POWER_2dBm;
+    else if (WIFI_TX_POWER_DBM <= 5)  p = WIFI_POWER_5dBm;
+    else if (WIFI_TX_POWER_DBM <= 7)  p = WIFI_POWER_7dBm;
+    else if (WIFI_TX_POWER_DBM <= 8)  p = WIFI_POWER_8_5dBm;
+    else if (WIFI_TX_POWER_DBM <= 11) p = WIFI_POWER_11dBm;
+    else if (WIFI_TX_POWER_DBM <= 13) p = WIFI_POWER_13dBm;
+    else if (WIFI_TX_POWER_DBM <= 15) p = WIFI_POWER_15dBm;
+    else if (WIFI_TX_POWER_DBM <= 18) p = WIFI_POWER_18_5dBm;
+    else                              p = WIFI_POWER_19_5dBm;
+
+    if (WiFi.setTxPower(p)) {
+        Serial.printf("[WIFI] Potencia de transmision: %d dBm\n",
+                      (int)WIFI_TX_POWER_DBM);
+    } else {
+        Serial.println("[WIFI] No se pudo fijar la potencia de transmision.");
+    }
+}
+
+
 void NetWifi::begin(const Settings &s) {
     _ssid = s.wifiSsid;
     _pass = s.wifiPass;
@@ -17,6 +46,7 @@ void NetWifi::begin(const Settings &s) {
 
     WiFi.persistent(false);      // no escribir credenciales en la flash del SDK
     WiFi.mode(WIFI_STA);
+    wifiApplyTxPower();          // bajar el pico de consumo ANTES de transmitir
     WiFi.setAutoReconnect(false); // lo manejamos nosotros, con backoff
 }
 

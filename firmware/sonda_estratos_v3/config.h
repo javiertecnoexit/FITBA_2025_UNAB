@@ -226,8 +226,22 @@
 
 
 // ------------------------------------------------------------
-//  Tiempos de red y límites de reintentos
+//  Potencia de transmisión WiFi
+//
+//  El ESP32 pica ~350 mA al transmitir a potencia maxima, y ese
+//  pico hace caer la alimentacion en instalaciones con fuente o
+//  cableado justos. El sintoma es un brownout en bucle: el equipo
+//  arranca, enciende el radio, se desploma y vuelve a empezar. Se
+//  ve como un cuelgue que el corte de luz no arregla.
+//
+//  Para una instalacion fija con buena senal no hace falta potencia
+//  maxima. La sonda 1 reportaba RSSI entre -49 y -51 dBm, que es
+//  senal excelente: con 8 dBm alcanza sobradamente y el pico de
+//  consumo baja mucho.
+//
+//  Subirlo solo si la sonda queda lejos del access point.
 // ------------------------------------------------------------
+#define WIFI_TX_POWER_DBM   8
 #define API_TIMEOUT_MS         10000   // timeout de cada POST a la API
 #define MAX_SENSOR_RETRIES      3
 #define MAX_UPLOAD_RETRIES      3
